@@ -43,12 +43,42 @@ var maBBCSlot = regexp.MustCompile(`^\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}\s*�
 // maBBCSep is what BBC Sounds puts between a programme and its episode in a title.
 const maBBCSep = " • "
 
+// maBBCListingDate is the date BBC Sounds puts at the end of an episode's listing: " · 1 Apr 2026".
+var maBBCListingDate = regexp.MustCompile(`\s+·\s+\d{1,2} \S+ \d{4}$`)
+
+// maBBCListing is the podcast and the episode of a podcast episode's track as Music Assistant's BBC
+// Sounds names it since its naming was made one (its naming.py). The episode's listing is the episode,
+// its synopsis and its date ("1026: As simple as do-re-mi: The year is 1026 · 1 Apr 2026"), and one of
+// the title and the album is the podcast and the other the podcast and the listing, "Key Changes • 1026:
+// …": the podcast is the title and the listing the album's for the episode played, and the other way
+// about for the next in the queue. The episode comes without the date; ok is false for any other track.
+func maBBCListing(title, album string) (podcast, episode string, ok bool) {
+	title, album = strings.TrimSpace(title), strings.TrimSpace(album)
+	if title == "" || album == "" {
+		return "", "", false
+	}
+	podcast = title
+	listing, ok := strings.CutPrefix(album, title+maBBCSep)
+	if !ok {
+		podcast, ok = strings.CutSuffix(title, maBBCSep+album)
+		listing = album
+	}
+	if !ok || strings.TrimSpace(podcast) == "" {
+		return "", "", false
+	}
+	episode = strings.TrimSpace(maBBCListingDate.ReplaceAllString(listing, ""))
+	return strings.TrimSpace(podcast), episode, episode != ""
+}
+
 // maBBCTrack is a Music Assistant track that is a BBC network's: which network, and whether it is an
 // episode on demand rather than the network live.
 type maBBCTrack struct {
 	st       radiometa.Station // zero for an episode of no network the BBC has a page for
 	onDemand bool
 	podcast  string // the podcast an episode is of, where Music Assistant said
+	// episode is the episode where the track's album gave it (maBBCListing); empty when the title is the
+	// episode, as it was before.
+	episode string
 }
 
 // maBBCOf is the BBC network a Music Assistant track is, from its title and album as Sendspin gives them;
@@ -72,6 +102,10 @@ func maBBCOf(title, album string, live bool) (t maBBCTrack, ok bool) {
 
 // maBBCTrackOf is maBBCOf, and for a track it cannot place that may be a podcast's episode, what Music
 // Assistant said of it (maBBCEpisodeFor), once it has. The artist is not asked about: it may be stale.
+//
+// An episode BBC Sounds lists in its album (maBBCListing) is the BBC's without asking, but only Music
+// Assistant knows its network: until it has said, or where it cannot be asked, the episode has BBC
+// Sounds' own page.
 func maBBCTrackOf(title, album string, live bool) (maBBCTrack, bool) {
 	if t, ok := maBBCOf(title, album, live); ok {
 		return t, true
@@ -79,12 +113,17 @@ func maBBCTrackOf(title, album string, live bool) (maBBCTrack, bool) {
 	if live || strings.TrimSpace(title) == "" {
 		return maBBCTrack{}, false
 	}
-	ep, ok := maBBCEpisodeFor(title)
-	if !ok {
+	podcast, episode, listed := maBBCListing(title, album)
+	ep, said := maBBCEpisodeFor(title)
+	if !listed && !said {
 		return maBBCTrack{}, false
 	}
-	st, _ := radiometa.BBCNetworkNamed(ep.network, true)
-	return maBBCTrack{st: st, onDemand: true, podcast: ep.podcast}, true
+	t := maBBCTrack{onDemand: true, podcast: ep.podcast, episode: episode}
+	if t.podcast == "" {
+		t.podcast = podcast
+	}
+	t.st, _ = radiometa.BBCNetworkNamed(ep.network, true)
+	return t, true
 }
 
 // maBBCPlaying is the BBC network of the Music Assistant track on the page in s, carried or held.
@@ -108,6 +147,7 @@ var maBBC struct {
 	episodeOf      *Look  // the network's page it was made from
 	episodeFor     string // its title
 	episodePodcast string
+	episodeText    string // the episode, where the album gave it
 	episodeArt     *image.RGBA
 }
 
@@ -169,16 +209,20 @@ func maBBCLook(t maBBCTrack, title string, art *image.RGBA) *Look {
 		return base
 	}
 	if maBBC.episode != nil && maBBC.episodeOf == base && maBBC.episodeFor == title &&
-		maBBC.episodePodcast == t.podcast && maBBC.episodeArt == art {
+		maBBC.episodePodcast == t.podcast && maBBC.episodeText == t.episode && maBBC.episodeArt == art {
 		return maBBC.episode
 	}
 	l := *base
 	programme, episode := maEpisodeLines(t.podcast, title)
+	if t.episode != "" {
+		programme, episode = t.podcast, t.episode
+	}
 	l.On = radiometa.Programme{Title: programme, Subtitle: episode}
 	l.Next = radiometa.Programme{}
 	l.Art = art
 	l.OnDemand = true
 	maBBC.episode, maBBC.episodeOf, maBBC.episodeFor, maBBC.episodePodcast, maBBC.episodeArt = &l, base, title, t.podcast, art
+	maBBC.episodeText = t.episode
 	return &l
 }
 

@@ -273,3 +273,80 @@ func TestMAEpisodeLines(t *testing.T) {
 		}
 	}
 }
+
+// Key Changes as Music Assistant's BBC Sounds sent it to an Echo Show 5 over Sendspin: the podcast for
+// the title, its listing for the album.
+const (
+	keyChanges        = "Key Changes: Radio 3's Essential History of Classical Music"
+	keyChangesListing = keyChanges + " • Introducing Key Changes: Radio 3's Essential History of Classical Music: " +
+		"Journey through 1000 years of classical music with Gillian Moore and eminent historians · 1 Apr 2026"
+	keyChangesEpisode = "Introducing Key Changes: Radio 3's Essential History of Classical Music: " +
+		"Journey through 1000 years of classical music with Gillian Moore and eminent historians"
+)
+
+func TestMABBCListing(t *testing.T) {
+	const doReMi = "1026: As simple as do-re-mi: The year is 1026. Monk Guido d'Arezzo causes a musical " +
+		"revolution with a new invention"
+	for _, c := range []struct{ title, album, episode string }{
+		// The episode played: the podcast for the title, and the podcast and the listing for the album.
+		{keyChanges, keyChangesListing, keyChangesEpisode},
+		// The next in the queue: the other way about.
+		{keyChanges + " • " + doReMi + " · 1 Apr 2026", doReMi + " · 1 Apr 2026", doReMi},
+	} {
+		if p, ep, ok := maBBCListing(c.title, c.album); !ok || p != keyChanges || ep != c.episode {
+			t.Errorf("maBBCListing(%q, %q) = %q, %q, %v; want the podcast and the episode without its date",
+				c.title, c.album, p, ep, ok)
+		}
+	}
+	for _, c := range [][2]string{
+		{"Purple Hat", "Purple Hat"},            // a song named after its album
+		{"Song", "Another • Song · 1 Apr 2026"}, // an album that is not this title's listing
+		{keyChanges, keyChanges + " • "},        // nothing after the podcast
+		{" • Album", "Album"},                   // nothing before it
+	} {
+		if p, ep, ok := maBBCListing(c[0], c[1]); ok {
+			t.Errorf("maBBCListing(%q, %q) = %q, %q, a BBC listing", c[0], c[1], p, ep)
+		}
+	}
+}
+
+// Where Music Assistant cannot be asked (the token may not use this player), a listed episode still
+// has BBC Sounds' page, headed by the podcast over the episode; once Music Assistant names its network,
+// the network's.
+func TestABBCSoundsListedEpisodeHasThePage(t *testing.T) {
+	look, _ := fakeMABBC(t, "bbc_radio_three")
+	fakeMAEpisode(t, maBBCEpisode{})
+	s := playingSnapshot{carried: true, extTitle: keyChanges, extAlbum: keyChangesListing}
+	r := carriedFrom(Radio{}, s)
+	b := r.Look
+	if b == nil || !b.OnDemand || b.Name != "BBC Sounds" {
+		t.Fatalf("Look = %+v, want BBC Sounds' page", b)
+	}
+	if b.On.Title != keyChanges || b.On.Subtitle != keyChangesEpisode || !r.NotSong {
+		t.Errorf("On = %q / %q, NotSong %v", b.On.Title, b.On.Subtitle, r.NotSong)
+	}
+	// Music Assistant's empty answer comes with no word: wait for its lookup to end.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		maEpisode.mu.Lock()
+		done := maEpisode.known
+		maEpisode.mu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("Music Assistant's lookup never ended")
+		}
+	}
+
+	found, _ := fakeMAEpisode(t, maBBCEpisode{bbc: true, network: "Radio 3", podcast: keyChanges})
+	carriedFrom(Radio{}, s)
+	select {
+	case <-found:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Music Assistant's answer never came")
+	}
+	b = carriedFrom(Radio{}, s).Look
+	if b == nil || b.Accent != look.Accent || b.On.Subtitle != keyChangesEpisode {
+		t.Errorf("Look = %+v, want Radio 3's page for the episode", b)
+	}
+}
