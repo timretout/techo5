@@ -135,7 +135,10 @@ func (f *Feature) refreshMABBC(ctx context.Context) {
 	if cur.st.ID != t.st.ID {
 		next = meta{st: t.st}
 	}
-	refreshBBC(ctx, &next, time.Now())
+	// An episode on demand is drawn with Music Assistant's picture, not the programme's on now.
+	if refreshBBC(ctx, &next, time.Now(), !t.onDemand) {
+		defer f.pokeMeta()
+	}
 	maBBC.mu.Lock()
 	maBBC.m = next
 	maBBC.mu.Unlock()

@@ -174,7 +174,10 @@ func (f *Feature) refreshMeta(ctx context.Context) {
 		}
 		next.art, next.thumb, next.artURL, next.artLogo = img, thumb, want, logo
 	}
-	refreshBBC(ctx, &next, time.Now())
+	if refreshBBC(ctx, &next, time.Now(), true) {
+		// The page goes up now, in the network's color; the programme's picture is fetched next.
+		defer f.pokeMeta()
+	}
 	f.mu.Lock()
 	changed := next.now != cur.now || next.artURL != cur.artURL || next.station != cur.station ||
 		next.bbc.look != cur.bbc.look

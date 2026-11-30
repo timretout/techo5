@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/lib/picscale"
@@ -53,70 +54,122 @@ type bbcState struct {
 	roundelURL string    // the roundel shown, set once it has arrived
 	artURL     string    // the programme's picture shown, the same way
 	missing    bool      // a picture did not arrive, and is asked for again after bbcRetry
+	// artDue is the programme's picture not fetched yet: a new page goes up without it, and a page
+	// that does not show it (an episode on demand) does not fetch it.
+	artDue bool
 }
 
+// bbcSchedule is radiometa.BBCSchedule; tests put their own in.
+var bbcSchedule = radiometa.BBCSchedule
+
 // refreshBBC brings next's BBC page up to date for its station, asking the BBC only when the station
-// is new, the programme has ended, or bbcScheduleEvery has passed.
-func refreshBBC(ctx context.Context, next *meta, now time.Time) {
+// is new, the programme has ended, or bbcScheduleEvery has passed. wantArt is the page drawing the
+// programme's picture.
+//
+// A new page is made from the schedule and the roundel alone, which give it its color, so it is drawn
+// without waiting for the programme's picture too; artDue is then true, and the caller, having put the
+// page up, asks again at once for the picture.
+func refreshBBC(ctx context.Context, next *meta, now time.Time, wantArt bool) (artDue bool) {
 	if next.st.Service != "BBC" || next.st.ID == "" {
 		next.bbc = bbcState{}
-		return
+		return false
 	}
 	b := next.bbc
 	var was BBCLook
 	if b.look != nil {
 		was = *b.look
 	}
+	look := was
+	first := b.look == nil
 	over := !was.On.End.IsZero() && !now.Before(was.On.End)
 	every := bbcScheduleEvery
 	if b.missing {
 		every = bbcRetry
 	}
-	if b.look != nil && !over && now.Sub(b.asked) < every {
-		return
-	}
-	sch, err := radiometa.BBCSchedule(ctx, next.st.ID, now)
-	b.asked = now
-	if err != nil {
-		slog.Info("radio: the BBC's schedule", "service", next.st.ID, "err", err)
-		if b.look == nil {
+	if first || over || now.Sub(b.asked) >= every {
+		sch, err := bbcSchedule(ctx, next.st.ID, now)
+		b.asked = now
+		if err != nil {
+			slog.Info("radio: the BBC's schedule", "service", next.st.ID, "err", err)
+			if !first {
+				next.bbc = b
+				return false
+			}
 			// The page still: the network's color comes with its logo, from what Resolve knew.
 			sch = radiometa.Schedule{Roundel: next.st.Logo}
-		} else {
-			next.bbc = b
-			return
+		}
+		b.missing = false
+		look.Network, look.On, look.Next = sch.Network, sch.On, sch.Next
+		if look.Network == "" {
+			look.Network = next.st.Name
+		}
+		if sch.Roundel != b.roundelURL {
+			look.Roundel, look.Accent = nil, color.RGBA{}
+			if r, err := bbcRoundelAt(ctx, sch.Roundel); err == nil && r.img != nil {
+				look.Roundel, look.Accent = r.img, r.accent
+				b.roundelURL = sch.Roundel
+			} else if err != nil {
+				slog.Info("radio: the BBC network's roundel", "url", sch.Roundel, "err", err)
+				b.missing = true
+			}
+		}
+		if look.On.Image != b.artURL {
+			look.OnArt, b.artURL, b.artDue = nil, "", true
 		}
 	}
-	look := was
-	b.missing = false
-	look.Network, look.On, look.Next = sch.Network, sch.On, sch.Next
-	if look.Network == "" {
-		look.Network = next.st.Name
-	}
-	if sch.Roundel != b.roundelURL {
-		look.Roundel, look.Accent = nil, color.RGBA{}
-		if img, err := fetchPicture(ctx, sch.Roundel, bbcRoundelSide, bbcRoundelSide); err == nil && img != nil {
-			look.Roundel, look.Accent = img, roundelColor(img)
-			b.roundelURL = sch.Roundel
-		} else if err != nil {
-			slog.Info("radio: the BBC network's roundel", "url", sch.Roundel, "err", err)
+	if b.artDue && wantArt && !first {
+		b.artDue = false
+		if img, err := fetchPicture(ctx, look.On.Image, bbcArtWide, bbcArtWide); err == nil {
+			look.OnArt, b.artURL = img, look.On.Image
+		} else {
+			slog.Info("radio: the BBC programme's picture", "url", look.On.Image, "err", err)
 			b.missing = true
 		}
 	}
-	if sch.On.Image != b.artURL {
-		look.OnArt = nil
-		if img, err := fetchPicture(ctx, sch.On.Image, bbcArtWide, bbcArtWide); err == nil {
-			look.OnArt = img
-			b.artURL = sch.On.Image
-		} else {
-			slog.Info("radio: the BBC programme's picture", "url", sch.On.Image, "err", err)
-			b.missing = true
-		}
-	}
-	if b.look == nil || look != was {
+	if first || look != was {
 		b.look = &look
 	}
 	next.bbc = b
+	return b.artDue && wantArt
+}
+
+// bbcRoundel is a network's roundel and the color taken from it.
+type bbcRoundel struct {
+	img    *image.RGBA
+	accent color.RGBA
+}
+
+// bbcRoundelsKept is how many roundels are remembered: enough for the networks played in a day, each
+// some 350 KB.
+const bbcRoundelsKept = 8
+
+// bbcRoundels are the roundels fetched, by address, so a network played again has its page in its
+// color as soon as its schedule has come.
+var bbcRoundels struct {
+	mu sync.Mutex
+	m  map[string]bbcRoundel
+}
+
+// bbcRoundelAt is the roundel at u, fetched the first time it is wanted; zero for no address.
+func bbcRoundelAt(ctx context.Context, u string) (bbcRoundel, error) {
+	bbcRoundels.mu.Lock()
+	r, ok := bbcRoundels.m[u]
+	bbcRoundels.mu.Unlock()
+	if ok {
+		return r, nil
+	}
+	img, err := fetchPicture(ctx, u, bbcRoundelSide, bbcRoundelSide)
+	if err != nil || img == nil {
+		return bbcRoundel{}, err
+	}
+	r = bbcRoundel{img: img, accent: roundelColor(img)}
+	bbcRoundels.mu.Lock()
+	if bbcRoundels.m == nil || len(bbcRoundels.m) >= bbcRoundelsKept {
+		bbcRoundels.m = map[string]bbcRoundel{}
+	}
+	bbcRoundels.m[u] = r
+	bbcRoundels.mu.Unlock()
+	return r, nil
 }
 
 // fetchPicture downloads a picture and scales it to fit within w by h, keeping its shape and, for a
