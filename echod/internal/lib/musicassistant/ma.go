@@ -86,6 +86,10 @@ type Item struct {
 	// services it is found on, a library item's included.
 	Provider string    `json:"provider"`
 	Mappings []Mapping `json:"provider_mappings"`
+	// Podcast is the podcast an episode is of, as the server names it; nil for anything else.
+	Podcast *struct {
+		Name string `json:"name"`
+	} `json:"podcast"`
 }
 
 // Mapping is one service an item is found on: its domain ("ytmusic"), the instance of it, and whether
@@ -268,6 +272,16 @@ type PlayerState struct {
 	Protocols []struct {
 		ID string `json:"output_protocol_id"`
 	} `json:"output_protocols"`
+	// Current is what the player plays, as the server names it to players (the title a Sendspin
+	// client is sent); nil when it plays nothing.
+	Current *CurrentMedia `json:"current_media"`
+}
+
+// CurrentMedia is what a player plays: its address at the server, its title and its media type.
+type CurrentMedia struct {
+	URI       string `json:"uri"`
+	Title     string `json:"title"`
+	MediaType string `json:"media_type"`
 }
 
 // Player is the player that is this device, found by its own ids there (its Sendspin client ids: the

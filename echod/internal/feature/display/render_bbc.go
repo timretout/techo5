@@ -345,10 +345,35 @@ func (r *renderer) bbcMiddle(s scene, b *home.BBCLook, pal bbcPalette, top, bott
 		}}
 	}
 	pieces = append(pieces, titles(len(lines)))
+	// The line under the headline: a live programme's subtitle, short, on one line; an episode on
+	// demand's title, which is what the page is about and often a sentence, on two.
+	subLines := []string{}
 	if sub != "" {
-		pieces = append(pieces, bbcPiece{h: r.s(26) + r.s(16), drop: true, draw: func(t int) {
-			r.text(r.tiny, r.clipTo(r.tiny, sub, colW), x, t+r.s(21), pal.dim)
-		}})
+		subLines = []string{sub}
+		if b.OnDemand {
+			if w := r.wrap(r.tiny, sub, colW); len(w) > 1 {
+				subLines = w[:2]
+				if len(w) > 2 {
+					subLines[1] = subLines[1] + " " + strings.Join(w[2:], " ")
+				}
+			}
+		}
+	}
+	subAt := -1
+	subLine := r.s(26)
+	subs := func(n int) bbcPiece {
+		return bbcPiece{h: n*subLine + r.s(16), drop: true, draw: func(t int) {
+			for i, l := range subLines[:n] {
+				if n == 1 {
+					l = sub
+				}
+				r.text(r.tiny, r.clipTo(r.tiny, l, colW), x, t+r.s(21)+i*subLine, pal.dim)
+			}
+		}}
+	}
+	if len(subLines) > 0 {
+		subAt = len(pieces)
+		pieces = append(pieces, subs(len(subLines)))
 	}
 	if hasBar {
 		pieces = append(pieces, bbcPiece{h: r.s(6) + r.s(24), draw: func(t int) {
@@ -375,7 +400,8 @@ func (r *renderer) bbcMiddle(s scene, b *home.BBCLook, pal bbcPalette, top, bott
 		}})
 	}
 
-	// What does not fit goes: the optional pieces from the last, then a headline's second line.
+	// What does not fit goes: an episode's second line, the optional pieces from the last, then a
+	// headline's second line.
 	room := bottom - top
 	height := func() int {
 		n := 0
@@ -383,6 +409,10 @@ func (r *renderer) bbcMiddle(s scene, b *home.BBCLook, pal bbcPalette, top, bott
 			n += p.h
 		}
 		return n
+	}
+	if height() > room && len(subLines) == 2 {
+		// The episode on one line before anything goes.
+		pieces[subAt] = subs(1)
 	}
 	for i := len(pieces) - 1; i >= 0 && height() > room; i-- {
 		if pieces[i].drop {

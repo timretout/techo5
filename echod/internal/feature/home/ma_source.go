@@ -39,6 +39,8 @@ const MusicAssistantName = "Music Assistant"
 const (
 	maServiceRadio   = "Radio"
 	maServiceLibrary = "Library"
+	// maServiceBBCSounds is the BBC's, which has a page of its own for what it plays (ma_bbc.go).
+	maServiceBBCSounds = "BBC Sounds"
 )
 
 // maProviders is the service each Music Assistant provider is, by its domain: the part of the URI
@@ -53,7 +55,7 @@ var maProviders = map[string]string{
 	"apple_music":      "Apple Music",
 	"soundcloud":       "SoundCloud",
 	"jellyfin":         "Jellyfin",
-	"bbc_sounds":       "BBC Sounds",
+	"bbc_sounds":       maServiceBBCSounds,
 	"radiobrowser":     maServiceRadio,
 	"tunein":           maServiceRadio,
 	"library":          maServiceLibrary,

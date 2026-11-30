@@ -2,7 +2,9 @@ package home
 
 import (
 	"image/color"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/lib/radiometa"
 )
@@ -130,5 +132,144 @@ func TestMusicAssistantsHeldBBCKeepsItsPage(t *testing.T) {
 		heldAlbum: "BBC Radio 4", heldLive: true, screenPaused: true})
 	if r.BBC != look {
 		t.Error("a paused BBC network lost its page")
+	}
+}
+
+// fakeMAEpisode answers for Music Assistant with answer, counting the titles asked about, and says when
+// an answer has come.
+func fakeMAEpisode(t *testing.T, answer maBBCEpisode) (<-chan struct{}, func() []string) {
+	t.Helper()
+	wasCan, wasAsk, wasFound := maEpisodeCanAsk, maEpisodeAsk, maSourceFound
+	var mu sync.Mutex
+	var asked []string
+	found := make(chan struct{}, 16)
+	maEpisodeCanAsk = func() bool { return true }
+	maEpisodeAsk = func(title string) maBBCEpisode {
+		mu.Lock()
+		asked = append(asked, title)
+		mu.Unlock()
+		return answer
+	}
+	maSourceFound = func() { found <- struct{}{} }
+	reset := func() {
+		maEpisode.mu.Lock()
+		maEpisode.title, maEpisode.known, maEpisode.ep, maEpisode.asking = "", false, maBBCEpisode{}, false
+		maEpisode.mu.Unlock()
+	}
+	reset()
+	t.Cleanup(func() {
+		maEpisodeCanAsk, maEpisodeAsk, maSourceFound = wasCan, wasAsk, wasFound
+		reset()
+	})
+	return found, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), asked...)
+	}
+}
+
+const newscast = "What's In Labour's New Plans For Schools? (29/11/26)"
+
+func TestMusicAssistantsBBCSoundsPodcastOfNoNetwork(t *testing.T) {
+	fakeMABBC(t, "bbc_radio_fourfm")
+	found, _ := fakeMAEpisode(t, maBBCEpisode{bbc: true, network: "News", podcast: "Newscast"})
+	s := playingSnapshot{carried: true, extTitle: newscast, extAlbum: newscast}
+	if r := carriedFrom(Radio{}, s); r.BBC != nil {
+		t.Fatal("the BBC's page before Music Assistant has said")
+	}
+	select {
+	case <-found:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Music Assistant's answer never came")
+	}
+	r := carriedFrom(Radio{}, s)
+	b := r.BBC
+	if b == nil || !b.OnDemand || b.Network != "BBC Sounds" || b.Accent != (color.RGBA{}) || b.Roundel != nil {
+		t.Fatalf("BBC = %+v, want BBC Sounds' own page, in its orange", b)
+	}
+	if b.On.Title != "Newscast" || b.On.Subtitle != newscast {
+		t.Errorf("On = %q / %q, want the podcast and the episode", b.On.Title, b.On.Subtitle)
+	}
+	if !r.NotSong || r.Title != newscast {
+		t.Errorf("Title %q NotSong %v: kept for the position, and no song", r.Title, r.NotSong)
+	}
+	if maBBCSounds.OnDemand || maBBCSounds.On.Title != "" {
+		t.Error("BBC Sounds' own page was changed")
+	}
+}
+
+func TestMusicAssistantsBBCSoundsEpisodeOfANetwork(t *testing.T) {
+	look, _ := fakeMABBC(t, "bbc_radio_four_extra")
+	found, _ := fakeMAEpisode(t, maBBCEpisode{bbc: true, network: "Radio 4 Extra", podcast: "Dead Ringers"})
+	s := playingSnapshot{carried: true, extTitle: "Dead Ringers • Series 25: Episode 3", extAlbum: "Dead Ringers • Series 25: Episode 3"}
+	carriedFrom(Radio{}, s)
+	select {
+	case <-found:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Music Assistant's answer never came")
+	}
+	b := carriedFrom(Radio{}, s).BBC
+	if b == nil || b.Accent != look.Accent || !b.OnDemand {
+		t.Fatalf("BBC = %+v, want the network's page for an episode", b)
+	}
+	if b.On.Title != "Dead Ringers" || b.On.Subtitle != "Series 25: Episode 3" {
+		t.Errorf("On = %q / %q, want the podcast and the episode without it", b.On.Title, b.On.Subtitle)
+	}
+}
+
+func TestMusicAssistantIsAskedOnceAndNotAboutALiveStream(t *testing.T) {
+	fakeMABBC(t, "bbc_radio_fourfm")
+	found, asked := fakeMAEpisode(t, maBBCEpisode{})
+	if r := carriedFrom(Radio{}, playingSnapshot{carried: true, extTitle: "Some Stream", extAlbum: "Some Stream", extLive: true}); r.BBC != nil {
+		t.Error("a live stream got the BBC's page")
+	}
+	if a := asked(); len(a) != 0 {
+		t.Errorf("asked about a live stream: %q", a)
+	}
+	// A song, or another podcast's episode: asked about, as the artist may be the last track's, and
+	// not the BBC's.
+	s := playingSnapshot{carried: true, extTitle: "Heroes", extArtist: "David Bowie", extAlbum: "Heroes"}
+	carriedFrom(Radio{}, s)
+	time.Sleep(20 * time.Millisecond)
+	if r := carriedFrom(Radio{}, s); r.BBC != nil {
+		t.Error("what is not the BBC's got its page")
+	}
+	select {
+	case <-found:
+		t.Error("an answer that is not the BBC's had the page look again")
+	default:
+	}
+	carriedFrom(Radio{}, s)
+	if a := asked(); len(a) != 1 {
+		t.Errorf("asked %d times about one title, want once", len(a))
+	}
+}
+
+func TestABBCEpisodeWithTheLastTracksArtistIsStillTheBBCs(t *testing.T) {
+	fakeMABBC(t, "bbc_radio_fourfm")
+	found, _ := fakeMAEpisode(t, maBBCEpisode{bbc: true, network: "News", podcast: "Newscast"})
+	s := playingSnapshot{carried: true, extTitle: newscast, extArtist: "Welt.Macht.China", extAlbum: "News"}
+	carriedFrom(Radio{}, s)
+	select {
+	case <-found:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Music Assistant's answer never came")
+	}
+	if b := carriedFrom(Radio{}, s).BBC; b == nil || b.On.Title != "Newscast" {
+		t.Errorf("BBC = %+v, want Newscast's page", b)
+	}
+}
+
+func TestMAEpisodeLines(t *testing.T) {
+	for _, c := range []struct{ podcast, title, wantP, wantE string }{
+		{"Americast", "Americast • Rubio v Vance (27/11/26)", "Americast", "Rubio v Vance (27/11/26)"},
+		{"Newscast", newscast, "Newscast", newscast},
+		{"Newscast", "Newscast", "Newscast", ""},
+		{"", "Choral Evensong • A Service for Advent", "Choral Evensong", "A Service for Advent"},
+	} {
+		p, e := maEpisodeLines(c.podcast, c.title)
+		if p != c.wantP || e != c.wantE {
+			t.Errorf("maEpisodeLines(%q, %q) = %q, %q; want %q, %q", c.podcast, c.title, p, e, c.wantP, c.wantE)
+		}
 	}
 }
