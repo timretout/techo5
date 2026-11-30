@@ -3,6 +3,7 @@ package sendspin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/hardware/speaker"
 )
 
@@ -272,4 +274,48 @@ func TestAvailableLatchesOnceConverged(t *testing.T) {
 	if !s.converged.Load() {
 		t.Fatal("available was taken back by a lost reading between rounds")
 	}
+}
+
+// A position that arrives before the clock has converged is dated by when it arrived, then by the
+// server's timestamp once the clock converges.
+func TestAPositionBeforeTheClockIsDatedOnceItConverges(t *testing.T) {
+	serverNow := int64(1_000_000_000) // the server's clock started 1000 s ago
+	off := serverNow - time.Now().UnixMicro()
+	// Measured 3 s before it was sent, as a snapshot's progress can be.
+	msg := metadataMessage(t, fmt.Sprintf(
+		`{"timestamp":%d,"title":"Episode","progress":{"track_progress":173000,"track_duration":2483000,"playback_speed":1000}}`,
+		serverNow-3_000_000))
+
+	clock := ssync.NewClockSync()
+	stateSent(t, clock, func(s *session) {
+		s.meta.merge(msg)
+		s.progress(msg)
+
+		p, ok := media.TrackPosition("Episode")
+		if !ok {
+			t.Fatal("no position before the clock converged")
+		}
+		if got := p.Now(time.Now()); got < 172*time.Second || got > 174*time.Second {
+			t.Errorf("before the clock converged the position is %v, want about 2:53 as it arrived", got)
+		}
+
+		for i := range int64(8) {
+			t1 := time.Now().UnixMicro() + i*1000
+			t2 := t1 + off + 500
+			clock.ProcessSyncResponse(t1, t2, t2+100, t1+1100)
+		}
+		s.noteClock()
+
+		p, _ = media.TrackPosition("Episode")
+		if got := p.Now(time.Now()); got < 175*time.Second || got > 177*time.Second {
+			t.Errorf("once the clock converged the position is %v, want about 2:56 by the server's timestamp", got)
+		}
+
+		// A position after that is dated by the clock straight away.
+		s.progress(msg)
+		p, _ = media.TrackPosition("Episode")
+		if got := p.Now(time.Now()); got < 175*time.Second || got > 177*time.Second {
+			t.Errorf("with the clock converged the position is %v, want about 2:56", got)
+		}
+	})
 }

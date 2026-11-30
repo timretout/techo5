@@ -73,6 +73,12 @@ type session struct {
 	// converged is set once the clock filter has converged, and stays set: available in client/state.
 	converged atomic.Bool
 
+	// undated is a position that arrived before the clock converged, kept to be dated again once it
+	// has. posMu covers it and the check of converged that decides whether one is kept, so a position
+	// that arrives as the clock converges is not missed by both progress and redate.
+	posMu   sync.Mutex
+	undated *undatedPosition
+
 	// meta is the track the server last described, and what a message that only changes part of it
 	// is merged onto.
 	meta metadata
@@ -583,29 +589,66 @@ func (s *session) noticed(st protocol.ServerStateMessage) {
 
 // progress records how far into the track the server says it is, for what is shown in time with it
 // (the lyrics). The server's timestamp is its own clock's, put on this device's here.
+//
+// Until the clock has converged it reads this device's own time, which would date the position far in
+// the past and show the track at its end. A position that arrives before then is dated by when it
+// arrived, which is close, and kept for redate.
 func (s *session) progress(m *protocol.MetadataState) {
 	if !m.HasField("progress") {
 		return
 	}
+	s.posMu.Lock()
+	defer s.posMu.Unlock()
+	s.undated = nil
 	if m.Progress == nil {
 		media.ClearPosition()
 		return
 	}
-	at := time.Now()
-	if m.Timestamp > 0 {
-		at = at.Add(-time.Duration(s.clock.ServerMicrosNow()-m.Timestamp) * time.Microsecond)
-	}
-	media.SetPosition(media.Position{
+	p := media.Position{
 		Title: s.meta.title,
-		At:    at,
+		At:    time.Now(),
 		Pos:   time.Duration(m.Progress.TrackProgress) * time.Millisecond,
 		Dur:   time.Duration(m.Progress.TrackDuration) * time.Millisecond,
 		Rate:  float64(m.Progress.PlaybackSpeed) / 1000,
-	})
+	}
+	if m.Timestamp > 0 {
+		if s.converged.Load() {
+			p.At = s.dated(p.At, m.Timestamp)
+		} else {
+			s.undated = &undatedPosition{p: p, timestamp: m.Timestamp}
+		}
+	}
+	media.SetPosition(p)
 	if m.Progress.TrackDuration == 0 {
 		// Record the live flag on the stored track when progress arrives after metadata.
 		media.Get().TrackLive()
 	}
+}
+
+// undatedPosition is a position dated by when it arrived, with the server's timestamp for it.
+type undatedPosition struct {
+	p         media.Position
+	timestamp int64
+}
+
+// dated is the local time the server's timestamp stands for, read at local time now.
+func (s *session) dated(now time.Time, timestamp int64) time.Time {
+	return now.Add(-time.Duration(s.clock.ServerMicrosNow()-timestamp) * time.Microsecond)
+}
+
+// redate dates the position kept from before the clock converged by the server's timestamp. A newer
+// position or a clear has dropped it, if one came since.
+func (s *session) redate() {
+	s.posMu.Lock()
+	defer s.posMu.Unlock()
+	u := s.undated
+	if u == nil {
+		return
+	}
+	s.undated = nil
+	u.p.At = s.dated(time.Now(), u.timestamp)
+	media.SetPosition(u.p)
+	slog.Info("sendspin position dated by the converged clock", "title", u.p.Title)
 }
 
 // took records what the controller role may ask the server for. The server decides whether to act on a
@@ -830,6 +873,7 @@ type artworkChannel struct {
 func (s *session) noteClock() {
 	if s.clock.CheckQuality() != ssync.QualityLost && !s.converged.Swap(true) {
 		s.reported()
+		s.redate()
 	}
 }
 
