@@ -122,7 +122,10 @@ func maBBCTrackOf(title, album string, live bool) (maBBCTrack, bool) {
 	if t.podcast == "" {
 		t.podcast = podcast
 	}
-	t.st, _ = radiometa.BBCNetworkNamed(ep.network, true)
+	t.st = ep.st
+	if t.st.ID == "" {
+		t.st, _ = radiometa.BBCNetworkNamed(ep.network, true)
+	}
 	return t, true
 }
 
@@ -270,6 +273,9 @@ func withMABBC(r Radio, title, album string, live bool) Radio {
 type maBBCEpisode struct {
 	bbc              bool
 	network, podcast string
+	// st is the network as the BBC gave it for the episode (bbcEpisodeNetwork), where it did: Music
+	// Assistant's BBC Sounds names a podcast episode's network nowhere since its naming was made one.
+	st radiometa.Station
 }
 
 // maEpisode is the episode asked about last, kept by its title as maSource keeps a track's service: a
@@ -323,7 +329,7 @@ func maEpisodeLookup() {
 		maEpisode.known, maEpisode.ep, maEpisode.asking = true, ep, false
 		maEpisode.mu.Unlock()
 		if ep.bbc {
-			slog.Info("music assistant: a BBC Sounds episode", "podcast", ep.podcast, "network", ep.network)
+			slog.Info("music assistant: a BBC Sounds episode", "podcast", ep.podcast, "network", ep.st.ID)
 			maBBCWanted()
 			maSourceFound()
 		}
@@ -353,7 +359,7 @@ var maEpisodeAsk = func(title string) maBBCEpisode {
 			slog.Info("music assistant: asking what plays here", "err", err)
 			return maBBCEpisode{}
 		}
-		if p.Current != nil && sameTitle(p.Current.Title, title) {
+		if p.Current != nil && maSameEpisode(p.Current.Title, title) {
 			cur = p.Current
 			break
 		}
@@ -370,5 +376,28 @@ var maEpisodeAsk = func(title string) maBBCEpisode {
 	if item.Podcast != nil {
 		ep.podcast = item.Podcast.Name
 	}
+	// The episode's network, from the BBC by its programme id, the last part of the URI.
+	programme := cur.URI[strings.LastIndex(cur.URI, "/")+1:]
+	if svc, st, ok, err := bbcEpisodeNetwork(ctx, programme); err != nil {
+		slog.Info("radio: asking the BBC for an episode's network", "programme", programme, "err", err)
+	} else if ok {
+		ep.st = st
+	} else {
+		slog.Info("radio: the BBC episode's network has no page", "programme", programme, "network", svc)
+	}
 	return ep
+}
+
+// bbcEpisodeNetwork is radiometa.BBCEpisodeNetwork; tests put their own in.
+var bbcEpisodeNetwork = radiometa.BBCEpisodeNetwork
+
+// maSameEpisode is whether the title Music Assistant's player names is the track Sendspin titled title:
+// the same, or, for an episode whose title over Sendspin is its podcast alone (maBBCListing), the
+// podcast and the episode's listing.
+func maSameEpisode(named, title string) bool {
+	if sameTitle(named, title) {
+		return true
+	}
+	t := strings.TrimSpace(title)
+	return t != "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(named)), strings.ToLower(t+maBBCSep))
 }

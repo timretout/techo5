@@ -2,6 +2,7 @@ package radiometa
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -250,4 +251,35 @@ func BBCServiceInURL(addr string) string {
 		}
 	}
 	return ""
+}
+
+// pid is a BBC programme id, as an episode's: "m002tdbt".
+var pid = regexp.MustCompile(`^[a-z0-9]{8,15}$`)
+
+// BBCEpisodeNetwork is the network a BBC programme (an episode on demand, by its pid) is the BBC's for:
+// its service id, "bbc_radio_three", and the station this package knows for it, if it knows it. A
+// podcast's episode names its network nowhere else: Music Assistant's BBC Sounds gives it no publisher,
+// and its title is the podcast's. Only the BBC is asked; ok is false for a programme of no network
+// (bbc_webonly's clips, News's podcasts) or one the BBC does not know.
+func BBCEpisodeNetwork(ctx context.Context, programme string) (service string, st Station, ok bool, err error) {
+	if !pid.MatchString(programme) {
+		return "", Station{}, false, fmt.Errorf("not a BBC programme id: %q", programme)
+	}
+	var out struct {
+		Network *struct {
+			ID         string `json:"id"`
+			ShortTitle string `json:"short_title"`
+		} `json:"network"`
+	}
+	if err := get(ctx, "https://rms.api.bbc.co.uk/v2/programmes/"+url.PathEscape(programme)+"/playable", &out); err != nil {
+		return "", Station{}, false, err
+	}
+	if out.Network == nil || !serviceID.MatchString(out.Network.ID) {
+		return "", Station{}, false, nil
+	}
+	service = out.Network.ID
+	if n, name, known := bbcNetworkByService(service); known {
+		return service, Station{Service: "BBC", ID: service, Logo: n.logo, Music: n.music, Name: name}, true, nil
+	}
+	return service, Station{}, false, nil
 }

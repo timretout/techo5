@@ -350,3 +350,37 @@ func TestABBCSoundsListedEpisodeHasThePage(t *testing.T) {
 		t.Errorf("Look = %+v, want Radio 3's page for the episode", b)
 	}
 }
+
+// Music Assistant's BBC Sounds names a podcast episode's network nowhere now (its name is the listing),
+// so the network is the BBC's word for it: Key Changes has Radio 3's page.
+func TestABBCSoundsEpisodeHasTheNetworkTheBBCGives(t *testing.T) {
+	look, _ := fakeMABBC(t, "bbc_radio_three")
+	st, _ := radiometa.BBCNetworkNamed("Radio 3", true)
+	found, _ := fakeMAEpisode(t, maBBCEpisode{bbc: true, network: keyChangesListing, podcast: keyChanges, st: st})
+	s := playingSnapshot{carried: true, extTitle: keyChanges, extAlbum: keyChangesListing}
+	carriedFrom(Radio{}, s)
+	select {
+	case <-found:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Music Assistant's answer never came")
+	}
+	if b := carriedFrom(Radio{}, s).Look; b == nil || b.Accent != look.Accent || b.On.Title != keyChanges {
+		t.Errorf("Look = %+v, want Radio 3's page for Key Changes", b)
+	}
+}
+
+func TestMASameEpisode(t *testing.T) {
+	for _, c := range []struct {
+		named, title string
+		want         bool
+	}{
+		{keyChanges, keyChanges, true},
+		{keyChangesListing, keyChanges, true}, // the podcast alone over Sendspin, its listing at Music Assistant
+		{"Key Changes: Radio 3's Essential History of Classical Music, part two", keyChanges, false},
+		{keyChangesListing, "", false},
+	} {
+		if got := maSameEpisode(c.named, c.title); got != c.want {
+			t.Errorf("maSameEpisode(%q, %q) = %v", c.named, c.title, got)
+		}
+	}
+}

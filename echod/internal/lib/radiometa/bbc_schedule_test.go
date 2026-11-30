@@ -171,3 +171,28 @@ func TestBBCNetworkNamed(t *testing.T) {
 		}
 	}
 }
+
+// A podcast's episode says its network only to the BBC: Key Changes is Radio 3's.
+func TestBBCEpisodeNetwork(t *testing.T) {
+	var asked string
+	serve(t, func(r *http.Request) string {
+		asked = r.URL.String()
+		return `{"type":"playable_item","urn":"urn:bbc:radio:episode:m002tdbt",` +
+			`"network":{"id":"bbc_radio_three","key":"radio3","short_title":"Radio 3"},` +
+			`"titles":{"primary":"Key Changes: Radio 3's Essential History of Classical Music","secondary":"1026: As simple as do-re-mi"}}`
+	})
+	svc, st, ok, err := BBCEpisodeNetwork(context.Background(), "m002tdbt")
+	if err != nil || !ok || svc != "bbc_radio_three" || st.ID != "bbc_radio_three" || st.Name != "BBC Radio 3" {
+		t.Errorf("= %q %+v %v %v", svc, st, ok, err)
+	}
+	if asked != "https://rms.api.bbc.co.uk/v2/programmes/m002tdbt/playable" {
+		t.Errorf("asked %s", asked)
+	}
+	serve(t, func(*http.Request) string { return `{"type":"playable_item","network":null}` })
+	if _, _, ok, err := BBCEpisodeNetwork(context.Background(), "p0abcdef"); ok || err != nil {
+		t.Errorf("a programme of no network: %v %v", ok, err)
+	}
+	if _, _, _, err := BBCEpisodeNetwork(context.Background(), "../services"); err == nil {
+		t.Error("asked the BBC about something that is no programme id")
+	}
+}
