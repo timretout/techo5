@@ -63,10 +63,10 @@ func TestANullClearsAndAnOmissionDoesNot(t *testing.T) {
 	}
 }
 
-// Workaround for Music Assistant: switching to a new title with neither artist nor album keys
-// clears stale artist and album (aiosendspin omits None fields instead of sending nulls). When a
-// message carries either artist or album alongside a new title, the omitted field is preserved for
-// servers that send partial deltas (for example the next track by the same artist on a new album).
+// A new title clears the artist and album it leaves out when it comes with neither (a title-only
+// station after a track) or with progress (Music Assistant's snapshot, which leaves out None fields
+// instead of sending nulls). With one of the two and no progress it keeps the other, for servers that
+// send partial updates (the same artist on a new album).
 func TestNewTitleClearsOmittedArtistAndAlbum(t *testing.T) {
 	var m metadata
 	m.merge(metadataMessage(t, `{"title":"Song A","artist":"Singer A","album":"CAPITAL 958"}`))
@@ -85,6 +85,21 @@ func TestNewTitleClearsOmittedArtistAndAlbum(t *testing.T) {
 	}
 	if m.title != "CRI 环球资讯广播" || m.artist != "" || m.album != "" {
 		t.Fatalf("after station switch = %+v, want title=CRI 环球资讯广播 artist=\"\" album=\"\"", m)
+	}
+
+	// Music Assistant's snapshot of a podcast episode has an album, no artist, and progress. The
+	// previous podcast's artist does not stay under it.
+	m.merge(metadataMessage(t, `{"timestamp":1,"title":"Episode 1","artist":"Host A","album":"Podcast A","progress":{"track_progress":0,"track_duration":1800000,"playback_speed":1000}}`))
+	if !m.merge(metadataMessage(t, `{"timestamp":2,"title":"Episode 2","album":"Podcast B","progress":{"track_progress":0,"track_duration":600000,"playback_speed":1000}}`)) {
+		t.Fatal("the next episode did not count as a change")
+	}
+	if m.title != "Episode 2" || m.artist != "" || m.album != "Podcast B" {
+		t.Fatalf("after a snapshot with no artist = %+v, want title=Episode 2 artist=\"\" album=Podcast B", m)
+	}
+
+	// A progress tick on its own, as a partial-update server sends it, changes nothing.
+	if m.merge(metadataMessage(t, `{"timestamp":3,"progress":{"track_progress":1000,"track_duration":600000,"playback_speed":1000}}`)) {
+		t.Error("a progress tick counted as a change to the track")
 	}
 
 	// Repeating the same title without artist/album does not clear them.

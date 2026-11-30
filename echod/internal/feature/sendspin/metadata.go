@@ -22,18 +22,25 @@ type metadata struct {
 }
 
 // merge applies one metadata message and reports whether the track changed. Fields the message does
-// not mention are left as they were.
+// not mention are left as they were, but for one case.
 //
-// Workaround for Music Assistant: aiosendspin pushes full SessionUpdateMetadata snapshots, but
-// omits None fields from JSON instead of sending explicit nulls. When switching to a title-only
-// stream (such as a live radio station with no song/artist tags), a new title arrives with neither
-// artist nor album keys; clearing both then avoids showing the previous station's artist and album.
+// Music Assistant (aiosendspin) sends the whole track every time, and leaves out a None field rather
+// than sending it as null. So a new title clears the artist and album it leaves out when the message
+// is such a snapshot, which either of two things marks:
+//
+//   - it carries progress. aiosendspin sends progress only in a snapshot, and a server sending partial
+//     updates sends its progress ticks on their own.
+//   - it carries neither artist nor album, as a live station with no song or artist tags does.
+//
+// A new title with one of the two and no progress keeps the other, for a server sending partial
+// updates (the next track by the same artist, on a new album).
 func (m *metadata) merge(next *protocol.MetadataState) bool {
 	before := *m
 
 	if next.HasField("title") {
 		nextTitle := cleanTitle(asText(next.Title))
-		if nextTitle != m.title && !next.HasField("artist") && !next.HasField("album") {
+		snapshot := next.HasField("progress") || (!next.HasField("artist") && !next.HasField("album"))
+		if nextTitle != m.title && snapshot {
 			m.artist = ""
 			m.album = ""
 		}
