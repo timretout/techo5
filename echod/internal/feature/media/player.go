@@ -286,7 +286,7 @@ func build() *Player {
 				esphome.MediaPlayerFeatureBrowseMedia |
 				esphome.MediaPlayerFeatureAnnounce,
 			SupportsPause:    true,
-			SupportedFormats: Formats,
+			SupportedFormats: FormatsFor(false),
 		},
 		jack: &esphome.BinarySensor{
 			Base: esphome.Base{

@@ -3221,7 +3221,8 @@ func (d *Display) frame() (next time.Duration) {
 	}
 	if s.nowPlaying {
 		s.lyric, s.hasLyric = home.Get().LyricNow(s.radio, now)
-		s.modernMusic = config.Get().Screen.ModernNowPlaying && d.r.h >= d.r.s(380)
+		// A BBC network has its own page (render_bbc.go), with the classic page's buttons.
+		s.modernMusic = config.Get().Screen.ModernNowPlaying && d.r.h >= d.r.s(380) && s.radio.BBC == nil
 		pos, _ := home.TrackPosition(s.radio)
 		// Both styles have the bar now, and it is one to seek on when what plays can be moved through
 		// from here (seekbar.go).

@@ -493,6 +493,19 @@ func readOverOnce(stop context.Context, url string, spk *speaker.Player, muted f
 	}
 
 	body := bufio.NewReaderSize(resp.Body, chunk)
+	if head, err := body.Peek(4); err == nil && string(head) != "RIFF" {
+		// Sent as Home Assistant has it, not converted (decoder.go): a camera's HLS, for one. The
+		// image's decoder fetches it itself.
+		if open := externalDecoder(); open != nil {
+			resp.Body.Close()
+			dec, err := open(fetch, url)
+			if err != nil {
+				return err
+			}
+			defer dec.Close()
+			return pumpOver(stop, fetch, giveUp, dec, spk, muted)
+		}
+	}
 	if err := header(body); err != nil {
 		return err
 	}

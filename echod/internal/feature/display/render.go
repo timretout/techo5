@@ -567,6 +567,9 @@ type renderer struct {
 	weatherKept []byte
 	weatherKey  string
 
+	// bbc keeps a BBC network's page's ground and pictures between frames (render_bbc.go).
+	bbc bbcPaint
+
 	clock font.Face // the big time
 	big   font.Face // a large reading, like today's temperature
 	ampm  font.Face
@@ -1050,7 +1053,12 @@ func (r *renderer) draw(s scene) {
 		r.volumeSlider(s)
 	}
 	if s.showVolume {
-		r.volumeBar(s)
+		// Over a BBC network's page, in the network's colors as the page is (render_bbc.go).
+		if b := bbcUnder(s); b != nil {
+			inBBCColors(bbcPaletteOf(b.Accent), func() { r.volumeBar(s) })
+		} else {
+			r.volumeBar(s)
+		}
 	}
 }
 

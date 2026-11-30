@@ -373,6 +373,10 @@ func TestShowScenesDraw(t *testing.T) {
 	for name, s := range calendarScenes() {
 		scenes[name] = s
 	}
+	// A BBC network's own page (render_bbc.go).
+	for name, s := range bbcScenes(at, sky) {
+		scenes[name] = s
+	}
 
 	dir := os.Getenv("SHOW_PREVIEW")
 	// Every panel this build draws on. The Show 8 and the Skylight are not layouts of their own: they

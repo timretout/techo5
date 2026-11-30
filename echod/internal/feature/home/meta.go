@@ -47,6 +47,8 @@ type meta struct {
 	artLogo bool // the picture is the station's logo, not a cover
 	// fromEntity is the song (and the picture) taken from the radio's "now" entity, not a service.
 	fromEntity bool
+	// bbc is a BBC network's own page: its colour, roundel and schedule (bbc_look.go).
+	bbc bbcState
 }
 
 // artClient fetches station logos and covers, which come from the station's own servers as often as
@@ -171,8 +173,10 @@ func (f *Feature) refreshMeta(ctx context.Context) {
 		}
 		next.art, next.thumb, next.artURL, next.artLogo = img, thumb, want, logo
 	}
+	refreshBBC(ctx, &next, time.Now())
 	f.mu.Lock()
-	changed := next.now != cur.now || next.artURL != cur.artURL || next.station != cur.station
+	changed := next.now != cur.now || next.artURL != cur.artURL || next.station != cur.station ||
+		next.bbc.look != cur.bbc.look
 	f.meta = next
 	f.mu.Unlock()
 	if changed {

@@ -139,6 +139,7 @@ func (f *Feature) stopped() {
 // as theirs can. Under f.mu.
 func (f *Feature) playingOwn(name, url string) {
 	f.url, f.urlName, f.ownURL = url, name, url
+	f.urlFromHA = false
 }
 
 // liveClaim is how long after a station is asked for the next stream to start is taken to be it: the
@@ -244,9 +245,9 @@ func (f *Feature) stationStarted(u hastate.Update) {
 	// 30 seconds of quiet rather than 8, never fetched again, its end not put back (a station started
 	// by voice stopped for good when Home Assistant's proxy cut it). So a stream that started within
 	// stationClaim before, that nothing was taken for, is the station started.
-	// Only a stream Home Assistant sent (its media proxy, which every station it plays here comes
-	// through): a phone's audio, a camera's sound or this device's own stream is not it.
-	if url := f.url; url != "" && url != f.stationURL && time.Since(f.urlAt) < stationClaim && fromHAProxy(url) {
+	// Only a stream Home Assistant sent (played): a phone's audio, a camera's sound or this device's own
+	// stream is not it.
+	if url := f.url; url != "" && url != f.stationURL && time.Since(f.urlAt) < stationClaim && f.urlFromHA {
 		f.claiming, f.stationURL, f.claimedAt = false, url, time.Now()
 		f.asked, f.askedAt = station, f.claimedAt
 		// Put back by its url (as a stream this device plays itself), not by a name that may be
@@ -263,10 +264,6 @@ func (f *Feature) stationStarted(u hastate.Update) {
 	f.claim(station, stationClaim)
 	f.claimByScript = viaScript
 }
-
-// fromHAProxy is a url of Home Assistant's media proxy for ESPHome devices, which a station played
-// on this device from Home Assistant comes through.
-func fromHAProxy(url string) bool { return strings.Contains(url, "/api/esphome/ffmpeg_proxy/") }
 
 // markLive makes the track playing now live radio (media.MarkLive); a variable for the tests.
 var markLive = func(url string) bool { return media.Get().MarkLive(url) }

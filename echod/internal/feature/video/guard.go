@@ -44,6 +44,9 @@ var (
 func closeGuard() {
 	guardMu.Lock()
 	defer guardMu.Unlock()
+	if audioRuns > 0 {
+		return // the radio's decoder is fetching through it; the last of them closes it (holdAudioGuard)
+	}
 	closeGuardLocked()
 }
 
@@ -60,12 +63,17 @@ func closeGuardLocked() {
 // them has ended (holdGuard).
 var cameraRuns int
 
+// audioRuns is how many radio and music decoders are running (audio.go), under guardMu. They decode
+// what the speaker's own decoders do not read, whatever the Video and live camera switches say, so
+// while one runs the proxy is theirs to use.
+var audioRuns int
+
 // closeGuardIdle closes the proxy once nothing may use it: neither videos nor live cameras may decode,
 // and no camera decoder is still running.
 func closeGuardIdle() {
 	guardMu.Lock()
 	defer guardMu.Unlock()
-	if !guardAllowed() && cameraRuns == 0 {
+	if !guardAllowed() && cameraRuns == 0 && audioRuns == 0 {
 		closeGuardLocked()
 	}
 }
@@ -87,6 +95,23 @@ func holdGuard() (release func()) {
 	}
 }
 
+// holdAudioGuard is holdGuard for a radio decoder: counted in audioRuns, which keeps the proxy open,
+// and allowed, whatever the switches say.
+func holdAudioGuard() (release func()) {
+	guardMu.Lock()
+	audioRuns++
+	guardMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			guardMu.Lock()
+			audioRuns--
+			guardMu.Unlock()
+			closeGuardIdle()
+		})
+	}
+}
+
 // releaseWhenDone releases a decoder's hold on the proxy once it has ended, however it ends.
 func releaseWhenDone(d *decoder, release func()) {
 	go func() {
@@ -101,8 +126,9 @@ func guardProxy() (string, error) {
 	guardMu.Lock()
 	defer guardMu.Unlock()
 	// Under the lock closeGuard takes, after the switch is saved: once Video is off, the proxy either
-	// was open and is closed by it, or is not opened again here.
-	if !guardAllowed() {
+	// was open and is closed by it, or is not opened again here. A radio decoder holding it may have it
+	// whatever the switches say (audio.go).
+	if !guardAllowed() && audioRuns == 0 {
 		return "", ErrOff
 	}
 	if guardURL != "" {
@@ -259,11 +285,20 @@ var guardAllowed = func() bool { c := config.Get(); return c.Video.On || c.Home.
 // its user (fence.go), else the guard's address for -http_proxy. An error is neither: no decoder. A
 // session stopped meanwhile, or Video turned off, gets nothing.
 func netGuard(ctx context.Context) (string, error) {
+	if !guardAllowed() {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return "", ErrOff
+	}
+	return netGuardAnyway(ctx)
+}
+
+// netGuardAnyway is netGuard for a decoder that runs whatever the Video and live camera switches say:
+// the radio's (audio.go), which holds the proxy open while it runs (holdAudioGuard).
+func netGuardAnyway(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
-	}
-	if !guardAllowed() {
-		return "", ErrOff
 	}
 	cred, err := decoderCred()
 	if err != nil {

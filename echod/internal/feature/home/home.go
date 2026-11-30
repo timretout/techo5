@@ -76,6 +76,9 @@ type Radio struct {
 	Thumb *image.RGBA // the same picture as a square, fitted or filled the same way
 	Logo  bool
 	Music bool // a music station, for the default picture when there is none
+	// BBC is a BBC network's own look and schedule, while one of this device's own streams is that
+	// network (bbc_look.go); nil for anything else, a remote's music and a followed player included.
+	BBC *BBCLook
 
 	// Followed is another of Home Assistant's players on the page (follow.go): its buttons go to it,
 	// and Done puts it away rather than stopping it.
@@ -147,6 +150,10 @@ type Feature struct {
 	url     string    // the stream playing, from the media player
 	urlAt   time.Time // when it started
 	urlName string    // its station name once found
+	// urlFromHA is url being one Home Assistant sent (played), not one this device put on itself
+	// (playingOwn). It used to be told by the address, which was always Home Assistant's ffmpeg proxy;
+	// now that what it plays arrives as it is (media's decoder.go), only where it came from says.
+	urlFromHA bool
 
 	// asked is the last station this device asked to play and askedAt when, which is what a dropped
 	// stream is put back on with.
@@ -287,6 +294,7 @@ func (f *Feature) Run(ctx context.Context) error {
 	// a song would start over.
 	media.SetLive(f.liveURL)
 	go f.metaLoop(ctx)
+	go f.bbcSoundsLoop(ctx)
 	go f.nowPlayingLoop(ctx)
 	if hasScreen {
 		go f.slideshowLoop(ctx)
@@ -377,7 +385,7 @@ func (f *Feature) played(url string) {
 	f.streamArrived()
 	f.mu.Lock()
 	f.url, f.urlName, f.chosen = url, "", ""
-	f.urlAt = time.Now()
+	f.urlAt, f.urlFromHA = time.Now(), true
 	if f.listed != "" && time.Since(f.listedAt) < listedFor {
 		f.urlName, f.listed = f.listed, ""
 		f.mu.Unlock()
@@ -397,7 +405,15 @@ func (f *Feature) played(url string) {
 // favorites and the last search — and falls back to the stream's host.
 func (f *Feature) nameStream(url string) {
 	name := ""
-	if hass.Get().Ready() {
+	// A BBC network's stream says which it is: Home Assistant's BBC Sounds integration hands over the
+	// BBC's own playlist, named after the network's service, now that it is not converted first.
+	if svc := radiometa.BBCServiceInURL(url); svc != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		name = radiometa.BBCService(ctx, svc, time.Now()).Name
+		cancel()
+		slog.Info("radio: the stream is a BBC network's", "service", svc, "station", name)
+	}
+	if name == "" && hass.Get().Ready() {
 		for _, entity := range []string{"sensor.radio_favorites", "sensor.radio_search_results"} {
 			st, err := hass.Get().State(entity)
 			if err != nil {
@@ -428,8 +444,10 @@ func (f *Feature) nameStream(url string) {
 	// No host fallback: Home Assistant proxies streams through itself, so the host would be its
 	// own address, which is not a station. Unknown stays unknown and the page falls back to the
 	// "last station" text or what was tapped.
+	// Nothing found leaves a name given meanwhile: Home Assistant's BBC Sounds play names its stream
+	// once the BBC has said what the network is called, which can be after the stream started.
 	f.mu.Lock()
-	if f.url == url {
+	if f.url == url && name != "" {
 		f.urlName = name
 	}
 	f.mu.Unlock()
@@ -780,6 +798,7 @@ func (f *Feature) Radio() Radio {
 	r.Now = f.urlName
 	r.Title, r.Artist, r.Album = f.meta.now.Title, f.meta.now.Artist, f.meta.now.Album
 	r.Art, r.Thumb, r.Logo, r.Music = f.meta.art, f.meta.thumb, f.meta.artLogo, f.meta.st.Music
+	r.BBC = f.meta.bbc.look
 	f.mu.Unlock()
 	// The stream's own name wins; Home Assistant's "last station" text is the fallback.
 	if r.Now == "" && h.Now != "" {
@@ -807,6 +826,10 @@ func carried(r Radio) Radio {
 }
 
 func carriedFrom(r Radio, s playingSnapshot) Radio {
+	// The BBC's page is the station's: only this device's own stream, and not as a phone or a titled
+	// track of Home Assistant's, keeps it.
+	bbc := r.BBC
+	r.BBC = nil
 	switch whosePlaying(s, false) {
 	case playingOwn:
 		if s.titled {
@@ -822,6 +845,7 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 			break
 		}
 		if !bluetoothFrom(s.recvFrom) {
+			r.BBC = bbc
 			break
 		}
 		// A phone playing over Bluetooth is a stream of this player's own, but not the radio's: the page

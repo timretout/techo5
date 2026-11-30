@@ -477,14 +477,15 @@ func TestAStationNamedJustAfterItsStreamStartedIsThatStream(t *testing.T) {
 	named := func(f *Feature, v string) {
 		f.stationStarted(hastate.Update{Key: hastate.Key{Entity: "input_text.last_station"}, Value: v})
 	}
-	startedAgo := func(f *Feature, url string, ago time.Duration) {
+	// fromHA is the stream being one Home Assistant sent (played), as against one of the device's own.
+	startedAgo := func(f *Feature, url string, ago time.Duration, fromHA bool) {
 		f.mu.Lock()
-		f.url, f.urlAt = url, time.Now().Add(-ago)
+		f.url, f.urlAt, f.urlFromHA = url, time.Now().Add(-ago), fromHA
 		f.mu.Unlock()
 	}
 
 	f := &Feature{}
-	startedAgo(f, "http://ha.invalid/api/esphome/ffmpeg_proxy/x/1.wav", time.Second)
+	startedAgo(f, "http://ha.invalid/api/esphome/ffmpeg_proxy/x/1.wav", time.Second, true)
 	named(f, "WXYZ")
 	select {
 	case u := <-marked:
@@ -508,9 +509,10 @@ func TestAStationNamedJustAfterItsStreamStartedIsThatStream(t *testing.T) {
 	}
 
 	for name, start := range map[string]func(f *Feature){
-		"a stream that started long before the name": func(f *Feature) { startedAgo(f, "http://p/song", time.Minute) },
-		"a phone's audio": func(f *Feature) { startedAgo(f, media.BluetoothPrefix+"Pixel", time.Second) },
-		"nothing playing": func(*Feature) {},
+		"a stream that started long before the name": func(f *Feature) { startedAgo(f, "http://p/song", time.Minute, true) },
+		"a phone's audio":         func(f *Feature) { startedAgo(f, media.BluetoothPrefix+"Pixel", time.Second, false) },
+		"the device's own stream": func(f *Feature) { startedAgo(f, "http://station.invalid/live.mp3", time.Second, false) },
+		"nothing playing":         func(*Feature) {},
 	} {
 		f := &Feature{}
 		start(f)
@@ -553,7 +555,7 @@ func TestTheStationScriptStartingIsAStationStarted(t *testing.T) {
 
 	// The stream came first.
 	f := &Feature{}
-	f.url, f.urlAt = "http://ha.invalid/api/esphome/ffmpeg_proxy/x/a.wav", time.Now().Add(-time.Second)
+	f.url, f.urlAt, f.urlFromHA = "http://ha.invalid/api/esphome/ffmpeg_proxy/x/a.wav", time.Now().Add(-time.Second), true
 	run(f, "on")
 	select {
 	case u := <-marked:

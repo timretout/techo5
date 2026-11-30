@@ -811,6 +811,20 @@ func (m *Stream) run(ctx context.Context, t *track, url string) error {
 	watchdog := time.AfterFunc(waited, giveUp) // an MP3's first frame is read here, before the loop's own
 	src, err := pcmSource(body, resp.Header.Get("Content-Type"))
 	watchdog.Stop()
+	if open := externalDecoder(); open != nil && IsUnplayable(err) {
+		// Not one the device reads itself: the image's decoder fetches it from the address, which an
+		// HLS playlist needs, so this fetch is let go first.
+		resp.Body.Close()
+		dec, derr := open(fetch, url)
+		if derr != nil {
+			slog.Warn("media: the decoder would not start", "err", derr)
+			return err
+		}
+		defer dec.Close()
+		var u unplayable
+		errors.As(err, &u)
+		src, err = &decoded{ReadCloser: dec, format: u.format}, nil
+	}
 	if err != nil {
 		if fetch.Err() != nil && ctx.Err() == nil {
 			return fmt.Errorf("nothing arrived for %s", waited)
