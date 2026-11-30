@@ -97,6 +97,29 @@ func TestPlayerByKeyOrMAC(t *testing.T) {
 	}
 }
 
+// Music Assistant 2.10 names a Sendspin client's player by an id of its own ("plc…", as an Echo Show 5
+// 2nd gen had it) and keeps the client's key among its protocols and its identifiers, with only
+// "native" in output_protocols: the device is found by its key or its MAC there.
+func TestPlayerByItsLinkedProtocol(t *testing.T) {
+	const key = "sendspin-key-1"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`[{"player_id":"plc0123456789a","available":true,"playback_state":"playing",` +
+			`"output_protocols":[{"output_protocol_id":"native","name":"Sendspin"}],` +
+			`"protocols":[{"protocol_id":"` + key + `","provider":"sendspin"}],` +
+			`"device_info":{"identifiers":{"mac_address":"AA:BB:CC:00:11:22","uuid":"` + key + `"},"model_id":null}}]`))
+	}))
+	defer srv.Close()
+	c := Client{URL: srv.URL, Token: "tok"}
+	for _, own := range [][]string{{key}, {"nokey", "aa:bb:cc:00:11:22"}} {
+		if p, err := c.Player(context.Background(), own...); err != nil || p.ID != "plc0123456789a" {
+			t.Errorf("%v: %+v %v", own, p, err)
+		}
+	}
+	if _, err := c.Player(context.Background(), "11:22:33:44:55:66"); err == nil {
+		t.Error("another device's ids found this player")
+	}
+}
+
 // A search can be held to services, which go to Music Assistant as its providers argument; without
 // any, the argument is left out and the whole library is searched.
 func TestSearchProviders(t *testing.T) {

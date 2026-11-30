@@ -272,6 +272,16 @@ type PlayerState struct {
 	Protocols []struct {
 		ID string `json:"output_protocol_id"`
 	} `json:"output_protocols"`
+	// Linked are the players of each protocol the player gathers, by their own ids: a Sendspin
+	// client's is its key. Music Assistant keeps them here, not in output_protocols, where a player
+	// that is Sendspin's alone has only "native".
+	Linked []struct {
+		ID string `json:"protocol_id"`
+	} `json:"protocols"`
+	// DeviceInfo names the device the player is: its MAC address and, for a Sendspin client, its key.
+	DeviceInfo struct {
+		Identifiers map[string]any `json:"identifiers"`
+	} `json:"device_info"`
 	// Current is what the player plays, as the server names it to players (the title a Sendspin
 	// client is sent); nil when it plays nothing.
 	Current *CurrentMedia `json:"current_media"`
@@ -321,7 +331,8 @@ func (c Client) Player(ctx context.Context, own ...string) (PlayerState, error) 
 	return PlayerState{}, errors.New("music assistant has no player for this device that this token may use; in Music Assistant, add this device to the user's allowed players")
 }
 
-// playerBy is the player among all that is id, or that has it among its protocols.
+// playerBy is the player among all that is id, or that has it among its protocols or as one of the
+// device's identifiers.
 func playerBy(all []PlayerState, id string) (PlayerState, bool) {
 	for _, p := range all {
 		if strings.EqualFold(p.ID, id) {
@@ -329,6 +340,16 @@ func playerBy(all []PlayerState, id string) (PlayerState, bool) {
 		}
 		for _, o := range p.Protocols {
 			if strings.EqualFold(o.ID, id) {
+				return p, true
+			}
+		}
+		for _, o := range p.Linked {
+			if strings.EqualFold(o.ID, id) {
+				return p, true
+			}
+		}
+		for _, v := range p.DeviceInfo.Identifiers {
+			if v, ok := v.(string); ok && v != "" && strings.EqualFold(v, id) {
 				return p, true
 			}
 		}
