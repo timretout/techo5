@@ -76,12 +76,12 @@ type Radio struct {
 	Thumb *image.RGBA // the same picture as a square, fitted or filled the same way
 	Logo  bool
 	Music bool // a music station, for the default picture when there is none
-	// BBC is a BBC network's own look and schedule, while one of this device's own streams is that
-	// network (bbc_look.go) or Music Assistant plays it from BBC Sounds (ma_bbc.go); nil for anything
-	// else, a followed player included.
-	BBC *BBCLook
-	// NotSong is Title being the programme Music Assistant names, not a song: the BBC's page shows no
-	// song for it.
+	// Look is the page of the service Music Assistant plays from, where it has one of its own (look.go):
+	// a BBC network from BBC Sounds (ma_bbc.go), Spotify or ARD Sounds (ma_look.go); nil for anything
+	// else, this device's own stations and a followed player included.
+	Look *Look
+	// NotSong is Title being the programme or episode Music Assistant names, or the song a service's
+	// page already heads itself with: the page shows no song card for it.
 	NotSong bool
 
 	// Followed is another of Home Assistant's players on the page (follow.go): its buttons go to it,
@@ -802,7 +802,6 @@ func (f *Feature) Radio() Radio {
 	r.Now = f.urlName
 	r.Title, r.Artist, r.Album = f.meta.now.Title, f.meta.now.Artist, f.meta.now.Album
 	r.Art, r.Thumb, r.Logo, r.Music = f.meta.art, f.meta.thumb, f.meta.artLogo, f.meta.st.Music
-	r.BBC = f.meta.bbc.look
 	f.mu.Unlock()
 	// The stream's own name wins; Home Assistant's "last station" text is the fallback.
 	if r.Now == "" && h.Now != "" {
@@ -830,10 +829,8 @@ func carried(r Radio) Radio {
 }
 
 func carriedFrom(r Radio, s playingSnapshot) Radio {
-	// The BBC's page is the station's: only this device's own stream, and not as a phone or a titled
-	// track of Home Assistant's, keeps it.
-	bbc := r.BBC
-	r.BBC = nil
+	// A service's own page is Music Assistant's tracks' only (ma_look.go).
+	r.Look = nil
 	switch whosePlaying(s, false) {
 	case playingOwn:
 		if s.titled {
@@ -849,7 +846,6 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 			break
 		}
 		if !bluetoothFrom(s.recvFrom) {
-			r.BBC = bbc
 			break
 		}
 		// A phone playing over Bluetooth is a stream of this player's own, but not the radio's: the page
@@ -880,7 +876,7 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 		r.Art, r.Thumb = remoteArt()
 		r.Logo = false
 		r.Music = true
-		r = withMABBC(r, s.heldTitle, s.heldAlbum, s.heldLive)
+		r = withMALook(r, s.maService, s.heldTitle, s.heldArtist, s.heldAlbum, s.heldLive)
 	case playingCarried:
 		// Nothing of this device's is starting while a remote is what the room hears. A station tapped
 		// just before Music Assistant took the speaker never plays - the remote ends it - and the list
@@ -896,7 +892,7 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 		r.Art, r.Thumb = remoteArt()
 		r.Logo = false
 		r.Music = true
-		r = withMABBC(r, s.extTitle, s.extAlbum, s.extLive)
+		r = withMALook(r, s.maService, s.extTitle, s.extArtist, s.extAlbum, s.extLive)
 	}
 	return r
 }

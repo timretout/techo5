@@ -2873,8 +2873,8 @@ name and logo, and the song where the station tells it.
 - A BBC station played from the BBC Sounds integration (`media-source://bbc_sounds/live/<id>`) needs
   none of this. On a Show or a Spot, Home Assistant sends what it plays as it is (the device decodes
   AAC and HLS itself, with the image's ffmpeg), and the BBC's stream names its network, so the device
-  shows the BBC's own page for it: in the network's colours, with the programme on air, its picture,
-  the song and what is next. On a Dot, where Home Assistant still converts what it plays, the device
+  shows its name and logo. (The BBC's own page, in the network's colours with the programme on air, is
+  for a network Music Assistant plays from BBC Sounds.) On a Dot, where Home Assistant still converts what it plays, the device
   hears the `play_media` when its token is an administrator's; with another token, name it here as
   `"BBC Radio 4"`, `"BBC Radio 6 Music"` and so on.
 - It names only the next `play_media`; one that comes more than a minute later is not named.

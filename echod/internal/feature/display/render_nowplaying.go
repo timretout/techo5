@@ -16,8 +16,8 @@ import (
 // talk. Over it: the weather top left, the time top right, the station, the song and who plays
 // it across the middle, and what a tap does at the bottom.
 func (r *renderer) nowPlaying(s scene) {
-	if s.radio.BBC != nil {
-		r.bbcNowPlaying(s)
+	if s.radio.Look != nil {
+		r.lookNowPlaying(s)
 		return
 	}
 	if s.modernMusic {

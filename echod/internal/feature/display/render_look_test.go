@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/radiometa"
 )
 
@@ -34,8 +35,9 @@ func previewProgramme() *image.RGBA {
 	return img
 }
 
-// bbcScenes are the BBC network page's previews: a music network with a song, a speech network with
-// the programme after, and a black-roundel network with no programme picture between songs.
+// bbcScenes are the service pages' previews: a BBC music network with a song, a speech network with
+// the programme after, and a black-roundel network with no programme picture between songs; a Spotify
+// song with its cover and without; an ARD Sounds episode and its radio live.
 func bbcScenes(at time.Time, sky home.Weather) map[string]scene {
 	show := func(title, sub string, startH, endH int, img *image.RGBA) radiometa.Programme {
 		day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, at.Location())
@@ -46,30 +48,58 @@ func bbcScenes(at time.Time, sky home.Weather) map[string]scene {
 	blue := color.RGBA{0, 0x4b, 0xe1, 255}
 	black := color.RGBA{0, 0, 0, 255}
 	white := color.RGBA{255, 255, 255, 255}
-	sixMusic := &home.BBCLook{Network: "Radio 6 Music", Accent: green, Roundel: previewRoundel(green, black),
-		On:    show("Craig Charles", "An uplifting mix of music and chat with Westside Cowboy", 13, 16, nil),
-		Next:  show("Steve Lamacq", "", 16, 19, nil),
-		OnArt: previewProgramme()}
-	radio4 := &home.BBCLook{Network: "Radio 4", Accent: blue, Roundel: previewRoundel(blue, white),
-		On:    show("The World at One", "Lunchtime news and analysis, with Sarah Montague", 13, 15, nil),
-		Next:  show("The Archers", "", 15, 16, nil),
-		OnArt: previewProgramme()}
-	radio1 := &home.BBCLook{Network: "Radio 1", Accent: black, Roundel: previewRoundel(black, white),
+	sixMusic := &home.Look{Name: "Radio 6 Music", Accent: green, Mark: previewRoundel(green, black),
+		On:   show("Craig Charles", "An uplifting mix of music and chat with Westside Cowboy", 13, 16, nil),
+		Next: show("Steve Lamacq", "", 16, 19, nil),
+		Art:  previewProgramme()}
+	radio4 := &home.Look{Name: "Radio 4", Accent: blue, Mark: previewRoundel(blue, white),
+		On:   show("The World at One", "Lunchtime news and analysis, with Sarah Montague", 13, 15, nil),
+		Next: show("The Archers", "", 15, 16, nil),
+		Art:  previewProgramme()}
+	radio1 := &home.Look{Name: "Radio 1", Accent: black, Mark: previewRoundel(black, white),
 		On:   show("Greg James", "", 13, 16, nil),
 		Next: show("Dean McCullough", "", 16, 19, nil)}
-	return map[string]scene{
+	spotify := &home.Look{Brand: home.BrandSpotify, Name: "Spotify", Accent: color.RGBA{59, 104, 125, 255},
+		On:  radiometa.Programme{Title: "Seventeen Going Under", Subtitle: "Sam Fender"},
+		Art: previewMusicCover(), OnDemand: true}
+	ardEpisode := &home.Look{Brand: home.BrandARDSounds, Name: "ARD Sounds",
+		On: radiometa.Programme{Title: "Der Tag",
+			Subtitle: "Was die Koalition beim Rentenpaket noch trennt und warum es trotzdem kommen soll"},
+		Art: previewMusicCover(), OnDemand: true}
+	ardLive := &home.Look{Brand: home.BrandARDSounds, Name: "ARD Sounds",
+		On: radiometa.Programme{Title: "WDR 5", Subtitle: "Westblick"}}
+	looks := map[string]scene{
+		"nowplaying-spotify": {now: at, phase: "idle", nowPlaying: true, playing: true, weather: sky,
+			musicPosition: media.Position{At: at, Pos: 84 * time.Second, Dur: 3*time.Minute + 37*time.Second},
+			radio: home.Radio{Playing: true, Now: "Spotify", Title: "Seventeen Going Under", Artist: "Sam Fender",
+				Thumb: previewMusicCover(), Music: true, NotSong: true, MA: true, Look: spotify}},
+		"nowplaying-spotify-nocover": {now: at, phase: "idle", nowPlaying: true, paused: true, weather: sky,
+			radio: home.Radio{Paused: true, Now: "Spotify", Title: "Seventeen Going Under", Artist: "Sam Fender",
+				Music: true, NotSong: true, MA: true,
+				Look: &home.Look{Brand: home.BrandSpotify, Name: "Spotify", On: spotify.On, OnDemand: true}}},
+		"nowplaying-ard-episode": {now: at, phase: "idle", nowPlaying: true, playing: true, weather: sky,
+			musicPosition: media.Position{At: at, Pos: 9 * time.Minute, Dur: 31 * time.Minute},
+			radio:         home.Radio{Playing: true, Now: "ARD Sounds", Title: "Rentenpaket", NotSong: true, MA: true, Look: ardEpisode}},
+		"nowplaying-ard-live": {now: at, phase: "idle", nowPlaying: true, playing: true, weather: sky,
+			radio: home.Radio{Playing: true, Now: "ARD Sounds", Title: "Westblick", NotSong: true, MA: true, Look: ardLive}},
+	}
+	scenes := map[string]scene{
 		"nowplaying-bbc-song": {now: at, phase: "idle", nowPlaying: true, playing: true, weather: sky,
 			radio: home.Radio{Playing: true, Now: "BBC Radio 6 Music", Title: "Seventeen Going Under", Artist: "Sam Fender",
-				Thumb: previewMusicCover(), Music: true, BBC: sixMusic}},
+				Thumb: previewMusicCover(), Music: true, Look: sixMusic}},
 		"nowplaying-bbc-talk": {now: at, phase: "idle", nowPlaying: true, playing: true, weather: sky,
-			radio: home.Radio{Playing: true, Now: "BBC Radio 4", BBC: radio4}},
+			radio: home.Radio{Playing: true, Now: "BBC Radio 4", Look: radio4}},
 		// The volume bar over the page, in the network's colors rather than the theme's.
 		"nowplaying-bbc-volume": {now: at, phase: "idle", nowPlaying: true, playing: true, weather: sky,
 			showVolume: true, volume: 7,
-			radio: home.Radio{Playing: true, Now: "BBC Radio 4", BBC: radio4}},
+			radio: home.Radio{Playing: true, Now: "BBC Radio 4", Look: radio4}},
 		"nowplaying-bbc-paused-noart": {now: at, phase: "idle", nowPlaying: true, paused: true, weather: sky,
-			radio: home.Radio{Paused: true, Now: "BBC Radio 1", BBC: radio1}},
+			radio: home.Radio{Paused: true, Now: "BBC Radio 1", Look: radio1}},
 	}
+	for name, sc := range looks {
+		scenes[name] = sc
+	}
+	return scenes
 }
 
 // The network's color is the page's whatever it is, and what is written in it reads on the ground.
@@ -98,11 +128,11 @@ func TestBBCProgress(t *testing.T) {
 		at   time.Time
 		want float64
 	}{{start.Add(-time.Minute), 0}, {start.Add(90 * time.Minute), 0.5}, {end.Add(time.Hour), 1}} {
-		if got := bbcProgress(start, end, c.at); got != c.want {
+		if got := slotProgress(start, end, c.at); got != c.want {
 			t.Errorf("at %v: %v, want %v", c.at, got, c.want)
 		}
 	}
-	if got := bbcProgress(end, start, end); got != 0 {
+	if got := slotProgress(end, start, end); got != 0 {
 		t.Errorf("a programme that ends before it starts: %v", got)
 	}
 }
@@ -112,7 +142,7 @@ func TestBBCProgress(t *testing.T) {
 func TestTheVolumeBarTakesTheNetworksColors(t *testing.T) {
 	previewFont(t)
 	blue := color.RGBA{0, 0x4b, 0xe1, 255}
-	look := &home.BBCLook{Network: "Radio 4", Accent: blue}
+	look := &home.Look{Name: "Radio 4", Accent: blue}
 	pal := bbcPaletteOf(blue)
 	draw := func(s scene) (fill, ground color.RGBA) {
 		img := image.NewRGBA(image.Rect(0, 0, 960, 480))
@@ -123,7 +153,7 @@ func TestTheVolumeBarTakesTheNetworksColors(t *testing.T) {
 	}
 	at := time.Date(2026, 11, 30, 14, 30, 0, 0, time.Local)
 	page := scene{now: at, phase: "idle", nowPlaying: true, playing: true, showVolume: true, volume: 7,
-		radio: home.Radio{Playing: true, BBC: look}}
+		radio: home.Radio{Playing: true, Look: look}}
 	if fill, ground := draw(page); fill != pal.hi || ground != pal.ground {
 		t.Errorf("over the BBC page: fill %v ground %v, want %v on %v", fill, ground, pal.hi, pal.ground)
 	}

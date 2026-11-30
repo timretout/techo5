@@ -47,7 +47,8 @@ type meta struct {
 	artLogo bool // the picture is the station's logo, not a cover
 	// fromEntity is the song (and the picture) taken from the radio's "now" entity, not a service.
 	fromEntity bool
-	// bbc is a BBC network's own page: its colour, roundel and schedule (bbc_look.go).
+	// bbc is a BBC network's own page: its colour, roundel and schedule (bbc_look.go). Only Music
+	// Assistant's BBC Sounds has the page (ma_bbc.go), which keeps a meta of its own for it.
 	bbc bbcState
 }
 
@@ -174,13 +175,8 @@ func (f *Feature) refreshMeta(ctx context.Context) {
 		}
 		next.art, next.thumb, next.artURL, next.artLogo = img, thumb, want, logo
 	}
-	if refreshBBC(ctx, &next, time.Now(), true) {
-		// The page goes up now, in the network's color; the programme's picture is fetched next.
-		defer f.pokeMeta()
-	}
 	f.mu.Lock()
-	changed := next.now != cur.now || next.artURL != cur.artURL || next.station != cur.station ||
-		next.bbc.look != cur.bbc.look
+	changed := next.now != cur.now || next.artURL != cur.artURL || next.station != cur.station
 	f.meta = next
 	f.mu.Unlock()
 	if changed {
@@ -251,11 +247,18 @@ func layoutArt(b []byte, logo bool, what string) (*image.RGBA, *image.RGBA, erro
 	if err != nil {
 		return nil, nil, err
 	}
+	art, thumb := layoutDecoded(src, logo)
+	return art, thumb, nil
+}
+
+// layoutDecoded is layoutArt's layout, of a picture already decoded.
+func layoutDecoded(src image.Image, logo bool) (*image.RGBA, *image.RGBA) {
+	artW, artH := artSize()
 	dst := image.NewRGBA(image.Rect(0, 0, artW, artH))
 	sb := src.Bounds()
 	sw, sh := sb.Dx(), sb.Dy()
 	if sw == 0 || sh == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
 	var target image.Rectangle
 	if logo {
@@ -289,5 +292,30 @@ func layoutArt(b []byte, logo bool, what string) (*image.RGBA, *image.RGBA, erro
 		w = sw * thumbSide / sh
 	}
 	picscale.CatmullRom.Scale(thumb, image.Rect((thumbSide-w)/2, (thumbSide-h)/2, (thumbSide-w)/2+w, (thumbSide-h)/2+h), src, sb, draw.Src)
-	return dst, thumb, nil
+	return dst, thumb
 }
+
+// squareCover is a cover made into a square for a page that stands it as a picture of its own (a
+// service's page, look.go): filled and cropped to coverSide of the panel's height, or the picture's own
+// size where that is smaller. thumbSide is too small for that on any Show but the 5.
+func squareCover(src image.Image) *image.RGBA {
+	_, artH := artSize()
+	sb := src.Bounds()
+	side := min(artH*coverShare/100, max(sb.Dx(), sb.Dy()))
+	if side <= 0 || sb.Dx() == 0 || sb.Dy() == 0 {
+		return nil
+	}
+	out := image.NewRGBA(image.Rect(0, 0, side, side))
+	from := sb
+	if d := sb.Dx() - sb.Dy(); d > 0 {
+		from = image.Rect(sb.Min.X+d/2, sb.Min.Y, sb.Min.X+d/2+sb.Dy(), sb.Max.Y)
+	} else if d < 0 {
+		from = image.Rect(sb.Min.X, sb.Min.Y-d/2, sb.Max.X, sb.Min.Y-d/2+sb.Dx())
+	}
+	picscale.CatmullRom.Scale(out, out.Rect, src, from, draw.Src)
+	return out
+}
+
+// coverShare is how much of the panel's height squareCover's square is, in hundredths: a little more
+// than a service's page draws it at, so it is only ever made smaller there.
+const coverShare = 70

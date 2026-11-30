@@ -20,22 +20,6 @@ import (
 // roundel in that network's color (6 Music's green, Radio 4's blue, Radio 1's black), and nothing else
 // the BBC sends names it.
 
-// BBCLook is what a BBC network's page is drawn from. It is made anew when anything in it changes, and
-// never changed after, so the screen can hold it while the next is made.
-type BBCLook struct {
-	Network string     // the network's name as the BBC gives it: "Radio 6 Music"
-	Accent  color.RGBA // the network's color, from its roundel; zero when there is no roundel
-	// Roundel is the network's roundel, transparent around it, at most bbcRoundelSide square.
-	Roundel *image.RGBA
-	On      radiometa.Programme // the programme on now; zero between listings
-	Next    radiometa.Programme // the one after it; zero when not known
-	// OnArt is the programme's picture, 16:9, at most bbcArtWide across; nil when it has none.
-	OnArt *image.RGBA
-	// OnDemand is an episode from BBC Sounds rather than the network live (ma_bbc.go): On is the
-	// programme and the episode, with no times, and there is no Next.
-	OnDemand bool
-}
-
 const (
 	// bbcScheduleEvery is how often the schedule is asked for again while a network plays, besides at the
 	// end of each programme: a schedule changes, for the news or the football.
@@ -49,7 +33,7 @@ const (
 
 // bbcState is the poller's half of a BBC network's page: the look, and what it was made from.
 type bbcState struct {
-	look       *BBCLook
+	look       *Look
 	asked      time.Time // when the schedule was last asked for
 	roundelURL string    // the roundel shown, set once it has arrived
 	artURL     string    // the programme's picture shown, the same way
@@ -75,7 +59,7 @@ func refreshBBC(ctx context.Context, next *meta, now time.Time, wantArt bool) (a
 		return false
 	}
 	b := next.bbc
-	var was BBCLook
+	var was Look
 	if b.look != nil {
 		was = *b.look
 	}
@@ -99,14 +83,14 @@ func refreshBBC(ctx context.Context, next *meta, now time.Time, wantArt bool) (a
 			sch = radiometa.Schedule{Roundel: next.st.Logo}
 		}
 		b.missing = false
-		look.Network, look.On, look.Next = sch.Network, sch.On, sch.Next
-		if look.Network == "" {
-			look.Network = next.st.Name
+		look.Name, look.On, look.Next = sch.Network, sch.On, sch.Next
+		if look.Name == "" {
+			look.Name = next.st.Name
 		}
 		if sch.Roundel != b.roundelURL {
-			look.Roundel, look.Accent = nil, color.RGBA{}
+			look.Mark, look.Accent = nil, color.RGBA{}
 			if r, err := bbcRoundelAt(ctx, sch.Roundel); err == nil && r.img != nil {
-				look.Roundel, look.Accent = r.img, r.accent
+				look.Mark, look.Accent = r.img, r.accent
 				b.roundelURL = sch.Roundel
 			} else if err != nil {
 				slog.Info("radio: the BBC network's roundel", "url", sch.Roundel, "err", err)
@@ -114,13 +98,13 @@ func refreshBBC(ctx context.Context, next *meta, now time.Time, wantArt bool) (a
 			}
 		}
 		if look.On.Image != b.artURL {
-			look.OnArt, b.artURL, b.artDue = nil, "", true
+			look.Art, b.artURL, b.artDue = nil, "", true
 		}
 	}
 	if b.artDue && wantArt && !first {
 		b.artDue = false
 		if img, err := fetchPicture(ctx, look.On.Image, bbcArtWide, bbcArtWide); err == nil {
-			look.OnArt, b.artURL = img, look.On.Image
+			look.Art, b.artURL = img, look.On.Image
 		} else {
 			slog.Info("radio: the BBC programme's picture", "url", look.On.Image, "err", err)
 			b.missing = true

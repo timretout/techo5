@@ -13,6 +13,8 @@ import (
 var remote struct {
 	mu         sync.Mutex
 	art, thumb *image.RGBA
+	// cover is the picture as a square, larger than thumb, for a service's page (ma_look.go).
+	cover *image.RGBA
 }
 
 // HasScreen says whether this device shows pictures at all, so a device without a screen does not ask
@@ -24,15 +26,20 @@ func HasScreen() bool { return hasScreen }
 // picture is decoded, and a picture the server has since replaced is dropped rather than shown over
 // the newer one.
 func RemoteArt(b []byte, current func() bool) {
-	var art, thumb *image.RGBA
+	var art, thumb, cover *image.RGBA
 	if len(b) > 0 {
-		a, t, err := layoutArt(b, false, "Music Assistant's picture")
+		artW, artH := artSize()
+		src, err := decodeWithin(b, artPixels(b), "Music Assistant's picture", artW, artH)
 		if err != nil {
 			// The page draws its own stand-in for a track with no picture, and that is what a
 			// picture that cannot be read gets too.
 			slog.Info("music assistant picture", "bytes", len(b), "err", err)
+		} else {
+			art, thumb = layoutDecoded(src, false)
+			if art != nil {
+				cover = squareCover(src)
+			}
 		}
-		art, thumb = a, t
 	}
 	remote.mu.Lock()
 	if current != nil && !current() {
@@ -40,7 +47,7 @@ func RemoteArt(b []byte, current func() bool) {
 		return
 	}
 	changed := art != remote.art || thumb != remote.thumb
-	remote.art, remote.thumb = art, thumb
+	remote.art, remote.thumb, remote.cover = art, thumb, cover
 	remote.mu.Unlock()
 	if changed {
 		slog.Info("music assistant picture", "shown", art != nil)
@@ -53,4 +60,11 @@ func remoteArt() (art, thumb *image.RGBA) {
 	remote.mu.Lock()
 	defer remote.mu.Unlock()
 	return remote.art, remote.thumb
+}
+
+// remoteCover is remoteArt's picture as a larger square, nil when it sent none.
+func remoteCover() *image.RGBA {
+	remote.mu.Lock()
+	defer remote.mu.Unlock()
+	return remote.cover
 }

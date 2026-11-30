@@ -58,7 +58,7 @@ func TestRefreshBBCPageBeforeItsPicture(t *testing.T) {
 		t.Fatal("a new page: the picture is not said to be due")
 	}
 	first := m.bbc.look
-	if first == nil || first.Roundel == nil || first.OnArt != nil {
+	if first == nil || first.Mark == nil || first.Art != nil {
 		t.Fatalf("the first page: %+v, want a roundel and no picture yet", first)
 	}
 	if asked("/art/bbc_6music") != 0 {
@@ -68,7 +68,7 @@ func TestRefreshBBCPageBeforeItsPicture(t *testing.T) {
 	if refreshBBC(ctx, &m, now, true) {
 		t.Error("the picture is still due once fetched")
 	}
-	if m.bbc.look == first || m.bbc.look.OnArt == nil {
+	if m.bbc.look == first || m.bbc.look.Art == nil {
 		t.Fatal("the next refresh did not bring the picture")
 	}
 	if refreshBBC(ctx, &m, now, true); asked("/art/bbc_6music") != 1 {
@@ -91,7 +91,7 @@ func TestRefreshBBCNoPictureNotWanted(t *testing.T) {
 		t.Fatal("the picture was fetched for a page that does not draw it")
 	}
 	refreshBBC(ctx, &m, now, true)
-	if m.bbc.look.OnArt == nil || asked("/art/bbc_radio_three") != 1 {
+	if m.bbc.look.Art == nil || asked("/art/bbc_radio_three") != 1 {
 		t.Fatal("the picture was not fetched once wanted")
 	}
 }
@@ -103,7 +103,7 @@ func TestRefreshBBCRoundelRemembered(t *testing.T) {
 	for _, id := range []string{"bbc_radio_fourfm", "bbc_6music", "bbc_radio_fourfm"} {
 		m := meta{st: radiometa.Station{Service: "BBC", ID: id}}
 		refreshBBC(ctx, &m, now, true)
-		if m.bbc.look.Roundel == nil {
+		if m.bbc.look.Mark == nil {
 			t.Fatalf("%s: no roundel", id)
 		}
 	}

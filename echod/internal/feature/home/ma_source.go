@@ -41,21 +41,26 @@ const (
 	maServiceLibrary = "Library"
 	// maServiceBBCSounds is the BBC's, which has a page of its own for what it plays (ma_bbc.go).
 	maServiceBBCSounds = "BBC Sounds"
+	// maServiceSpotify and maServiceARDSounds have pages of their own too (ma_look.go).
+	maServiceSpotify   = "Spotify"
+	maServiceARDSounds = "ARD Sounds"
 )
 
 // maProviders is the service each Music Assistant provider is, by its domain: the part of the URI
 // before "--<instance>://", or before "://" for the ones that have no instances.
 var maProviders = map[string]string{
-	"spotify":          "Spotify",
-	"plex":             "Plex",
-	"ytmusic":          "YouTube Music",
-	"tidal":            "Tidal",
-	"qobuz":            "Qobuz",
-	"deezer":           "Deezer",
-	"apple_music":      "Apple Music",
-	"soundcloud":       "SoundCloud",
-	"jellyfin":         "Jellyfin",
-	"bbc_sounds":       maServiceBBCSounds,
+	"spotify":     maServiceSpotify,
+	"plex":        "Plex",
+	"ytmusic":     "YouTube Music",
+	"tidal":       "Tidal",
+	"qobuz":       "Qobuz",
+	"deezer":      "Deezer",
+	"apple_music": "Apple Music",
+	"soundcloud":  "SoundCloud",
+	"jellyfin":    "Jellyfin",
+	"bbc_sounds":  maServiceBBCSounds,
+	// ARD Sounds was ARD Audiothek, and Music Assistant's provider still has the old name.
+	"ard_audiothek":    maServiceARDSounds,
 	"radiobrowser":     maServiceRadio,
 	"tunein":           maServiceRadio,
 	"library":          maServiceLibrary,

@@ -586,6 +586,12 @@ HTTP.
   Assistant create a new player for the device, unless Music Assistant carries the old one over
   ([music-assistant/support#7199](https://github.com/music-assistant/support/issues/7199)). Move
   your automations and groups to the new player, or remove the old one.
+  On a Show, what Music Assistant plays from BBC Sounds, Spotify or ARD Sounds has a now-playing page
+  in that service's own style: a BBC network in its colour, with its roundel, the programme on air and
+  what is next; a Spotify song lit with the colour of its cover, the cover beside it; ARD Sounds in its
+  navy, blue and pink. The buttons are where they are on the usual page. The service is known from
+  Home Assistant, so this needs the device's Home Assistant token; a BBC network is known without it.
+  These pages take the place of the modern Now Playing layout for those services.
 - **Snapcast.** The device can also be a client of a [Snapcast](https://github.com/snapcast/snapcast)
   server, in step with the house's other Snapcast clients. In Home Assistant, set **Snapcast server**
   (Playback, Configuration) to the server's address, `192.168.1.20` or `192.168.1.20:1704` (1704

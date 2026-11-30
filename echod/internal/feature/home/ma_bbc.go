@@ -15,8 +15,8 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/radiometa"
 )
 
-// A BBC network that Music Assistant plays here, from its BBC Sounds provider, has the BBC's page too:
-// the network's color and roundel, as when this device plays the network itself (bbc_look.go).
+// A BBC network that Music Assistant plays here, from its BBC Sounds provider, has the BBC's page (look.go):
+// the network's color and roundel, its schedule and its programme's picture (bbc_look.go).
 //
 // Over Sendspin a track is a title, an artist and an album, and nothing says it is the BBC's. What does
 // is the album: BBC Sounds names the network there. Live, it is the network as the BBC names it ("BBC
@@ -33,7 +33,7 @@ import (
 // clear it, so over Sendspin an episode can come with the artist of what played before it.
 //
 // Live, the page is the network's own: its schedule, the programme on now and what is next, asked of
-// the BBC as for its own stream. On demand the schedule is not what plays: the page is the episode, its
+// the BBC by the poller (refreshBBC). On demand the schedule is not what plays: the page is the episode, its
 // picture Music Assistant's, and how far through it is, from Music Assistant's position. An episode of
 // no network is drawn as BBC Sounds, in its orange.
 
@@ -104,9 +104,9 @@ var maBBC struct {
 	mu sync.Mutex
 	m  meta
 
-	episode        *BBCLook
-	episodeOf      *BBCLook // the network's page it was made from
-	episodeFor     string   // its title
+	episode        *Look
+	episodeOf      *Look  // the network's page it was made from
+	episodeFor     string // its title
 	episodePodcast string
 	episodeArt     *image.RGBA
 }
@@ -150,10 +150,10 @@ func (f *Feature) refreshMABBC(ctx context.Context) {
 
 // maBBCLook is the page for t, a track titled title with Music Assistant's picture art; nil until the
 // poller has made the network's.
-func maBBCLook(t maBBCTrack, title string, art *image.RGBA) *BBCLook {
+func maBBCLook(t maBBCTrack, title string, art *image.RGBA) *Look {
 	maBBC.mu.Lock()
 	defer maBBC.mu.Unlock()
-	var base *BBCLook
+	var base *Look
 	switch {
 	case t.st.ID == "":
 		// An episode of no network: BBC Sounds' own, in its orange (a look with no accent).
@@ -176,14 +176,14 @@ func maBBCLook(t maBBCTrack, title string, art *image.RGBA) *BBCLook {
 	programme, episode := maEpisodeLines(t.podcast, title)
 	l.On = radiometa.Programme{Title: programme, Subtitle: episode}
 	l.Next = radiometa.Programme{}
-	l.OnArt = art
+	l.Art = art
 	l.OnDemand = true
 	maBBC.episode, maBBC.episodeOf, maBBC.episodeFor, maBBC.episodePodcast, maBBC.episodeArt = &l, base, title, t.podcast, art
 	return &l
 }
 
 // maBBCSounds is the page an episode of no network is drawn on: BBC Sounds', with no roundel.
-var maBBCSounds = BBCLook{Network: "BBC Sounds"}
+var maBBCSounds = Look{Name: "BBC Sounds"}
 
 // maEpisodeLines is an episode's programme and the episode itself, from the podcast Music Assistant
 // named, if it did, and the title: "Americast • Rubio v Vance" of Americast is Americast and Rubio v
@@ -214,7 +214,7 @@ func withMABBC(r Radio, title, album string, live bool) Radio {
 	if look == nil {
 		return r
 	}
-	r.BBC, r.Music = look, t.st.Music
+	r.Look, r.Music = look, t.st.Music
 	// The title is kept, as what the track's position and the star go by; the page shows a song only
 	// when it is one, not the programme Music Assistant names.
 	r.NotSong = t.onDemand || maBBCSlot.MatchString(strings.TrimSpace(title)) || sameTitle(title, look.On.Title)

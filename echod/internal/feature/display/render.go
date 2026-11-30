@@ -567,8 +567,8 @@ type renderer struct {
 	weatherKept []byte
 	weatherKey  string
 
-	// bbc keeps a BBC network's page's ground and pictures between frames (render_bbc.go).
-	bbc bbcPaint
+	// page keeps a service's page's ground and pictures between frames (render_look.go).
+	page lookPaint
 
 	clock font.Face // the big time
 	big   font.Face // a large reading, like today's temperature
@@ -1031,12 +1031,12 @@ func (r *renderer) draw(s scene) {
 		}
 	}
 	// The footer's words sit on the photo too, when there is one.
-	switch b := bbcPage(s); {
+	switch b := lookPage(s); {
 	case behind != nil:
 		onPhoto(func() { r.readableOver(behind, walnut, slideshowWash, func() { r.footer(s) }) })
 	case b != nil:
-		// "Playing" on a BBC network's page, in the page's colors (render_bbc.go).
-		inBBCColors(bbcPaletteOf(b.Accent), func() { r.footer(s) })
+		// "Playing" on a service's page, in the page's colors (render_look.go).
+		inLookColors(lookPaletteOf(b), func() { r.footer(s) })
 	default:
 		r.footer(s)
 	}
@@ -1057,9 +1057,9 @@ func (r *renderer) draw(s scene) {
 		r.volumeSlider(s)
 	}
 	if s.showVolume {
-		// Over a BBC network's page, in the network's colors as the page is (render_bbc.go).
-		if b := bbcUnder(s); b != nil {
-			inBBCColors(bbcPaletteOf(b.Accent), func() { r.volumeBar(s) })
+		// Over a service's page, in its colors as the page is (render_look.go).
+		if b := lookUnder(s); b != nil {
+			inLookColors(lookPaletteOf(b), func() { r.volumeBar(s) })
 		} else {
 			r.volumeBar(s)
 		}

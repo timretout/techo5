@@ -638,7 +638,7 @@ func withFollowed(r Radio) Radio {
 		return r
 	}
 	r.Followed = true
-	r.BBC = nil
+	r.Look = nil
 	r.Chosen = ""
 	r.Playing, r.Paused = p.state == "playing", p.state == "paused"
 	r.Now = p.name

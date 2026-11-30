@@ -38,14 +38,14 @@ func TestMABBCOf(t *testing.T) {
 }
 
 // fakeMABBC gives the poller a made page for service, as refreshBBC would, and counts the asks for one.
-func fakeMABBC(t *testing.T, service string) (*BBCLook, *int) {
+func fakeMABBC(t *testing.T, service string) (*Look, *int) {
 	t.Helper()
 	asked := 0
 	was := maBBCWanted
 	maBBCWanted = func() { asked++ }
 	maBBC.mu.Lock()
 	saved := maBBC.m
-	look := &BBCLook{Network: "Radio 4", Accent: color.RGBA{0, 0x80, 0xc0, 255},
+	look := &Look{Name: "Radio 4", Accent: color.RGBA{0, 0x80, 0xc0, 255},
 		On:   radiometa.Programme{Title: "The Kitchen Cabinet"},
 		Next: radiometa.Programme{Title: "PM"}}
 	maBBC.m = meta{st: radiometa.Station{Service: "BBC", ID: service}, bbc: bbcState{look: look}}
@@ -63,8 +63,8 @@ func TestMusicAssistantsBBCNetworkHasItsPage(t *testing.T) {
 	look, asked := fakeMABBC(t, "bbc_radio_fourfm")
 	r := carriedFrom(Radio{}, playingSnapshot{carried: true, extTitle: "16:30 - 17:00 • The Kitchen Cabinet",
 		extAlbum: "BBC Radio 4", extLive: true})
-	if r.BBC != look {
-		t.Fatalf("BBC = %+v, want the network's page", r.BBC)
+	if r.Look != look {
+		t.Fatalf("BBC = %+v, want the network's page", r.Look)
 	}
 	if !r.NotSong || r.Title == "" {
 		t.Errorf("Title %q NotSong %v: the title is kept (the position goes by it) but is no song", r.Title, r.NotSong)
@@ -81,8 +81,8 @@ func TestMusicAssistantsBBCSongIsASong(t *testing.T) {
 	fakeMABBC(t, "bbc_6music")
 	r := carriedFrom(Radio{}, playingSnapshot{carried: true, extTitle: "Heroes", extArtist: "David Bowie",
 		extAlbum: "BBC Radio 6 Music", extLive: true})
-	if r.BBC == nil || r.NotSong {
-		t.Errorf("BBC %v NotSong %v: a song on a BBC network is shown as one", r.BBC != nil, r.NotSong)
+	if r.Look == nil || r.NotSong {
+		t.Errorf("BBC %v NotSong %v: a song on a BBC network is shown as one", r.Look != nil, r.NotSong)
 	}
 }
 
@@ -90,7 +90,7 @@ func TestMusicAssistantsBBCEpisodeOnDemand(t *testing.T) {
 	look, _ := fakeMABBC(t, "bbc_radio_three")
 	s := playingSnapshot{carried: true, extTitle: "Choral Evensong • A Service for Advent", extAlbum: "Radio 3"}
 	r := carriedFrom(Radio{}, s)
-	b := r.BBC
+	b := r.Look
 	if b == nil || !b.OnDemand {
 		t.Fatalf("BBC = %+v, want an episode's page", b)
 	}
@@ -100,8 +100,8 @@ func TestMusicAssistantsBBCEpisodeOnDemand(t *testing.T) {
 	if b.Next.Title != "" {
 		t.Errorf("Next = %q: the schedule's next is not what follows an episode", b.Next.Title)
 	}
-	if b.Network != look.Network || b.Accent != look.Accent {
-		t.Errorf("network %q %v, want the network's %q %v", b.Network, b.Accent, look.Network, look.Accent)
+	if b.Name != look.Name || b.Accent != look.Accent {
+		t.Errorf("network %q %v, want the network's %q %v", b.Name, b.Accent, look.Name, look.Accent)
 	}
 	if look.OnDemand || look.On.Title != "The Kitchen Cabinet" {
 		t.Error("the network's own page was changed")
@@ -109,7 +109,7 @@ func TestMusicAssistantsBBCEpisodeOnDemand(t *testing.T) {
 	if !r.NotSong {
 		t.Error("an episode is no song")
 	}
-	if again := carriedFrom(Radio{}, s).BBC; again != b {
+	if again := carriedFrom(Radio{}, s).Look; again != b {
 		t.Error("the same episode made a new page")
 	}
 }
@@ -118,7 +118,7 @@ func TestMusicAssistantsBBCPageWaitsForThePoller(t *testing.T) {
 	_, asked := fakeMABBC(t, "bbc_radio_two")
 	r := carriedFrom(Radio{}, playingSnapshot{carried: true, extTitle: "16:30 - 17:00 • The Kitchen Cabinet",
 		extAlbum: "BBC Radio 4", extLive: true})
-	if r.BBC != nil {
+	if r.Look != nil {
 		t.Error("another network's page was shown")
 	}
 	if *asked == 0 {
@@ -130,7 +130,7 @@ func TestMusicAssistantsHeldBBCKeepsItsPage(t *testing.T) {
 	look, _ := fakeMABBC(t, "bbc_radio_fourfm")
 	r := carriedFrom(Radio{}, playingSnapshot{held: true, heldTitle: "16:30 - 17:00 • The Kitchen Cabinet",
 		heldAlbum: "BBC Radio 4", heldLive: true, screenPaused: true})
-	if r.BBC != look {
+	if r.Look != look {
 		t.Error("a paused BBC network lost its page")
 	}
 }
@@ -174,7 +174,7 @@ func TestMusicAssistantsBBCSoundsPodcastOfNoNetwork(t *testing.T) {
 	fakeMABBC(t, "bbc_radio_fourfm")
 	found, _ := fakeMAEpisode(t, maBBCEpisode{bbc: true, network: "News", podcast: "Newscast"})
 	s := playingSnapshot{carried: true, extTitle: newscast, extAlbum: newscast}
-	if r := carriedFrom(Radio{}, s); r.BBC != nil {
+	if r := carriedFrom(Radio{}, s); r.Look != nil {
 		t.Fatal("the BBC's page before Music Assistant has said")
 	}
 	select {
@@ -183,8 +183,8 @@ func TestMusicAssistantsBBCSoundsPodcastOfNoNetwork(t *testing.T) {
 		t.Fatal("Music Assistant's answer never came")
 	}
 	r := carriedFrom(Radio{}, s)
-	b := r.BBC
-	if b == nil || !b.OnDemand || b.Network != "BBC Sounds" || b.Accent != (color.RGBA{}) || b.Roundel != nil {
+	b := r.Look
+	if b == nil || !b.OnDemand || b.Name != "BBC Sounds" || b.Accent != (color.RGBA{}) || b.Mark != nil {
 		t.Fatalf("BBC = %+v, want BBC Sounds' own page, in its orange", b)
 	}
 	if b.On.Title != "Newscast" || b.On.Subtitle != newscast {
@@ -208,7 +208,7 @@ func TestMusicAssistantsBBCSoundsEpisodeOfANetwork(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Music Assistant's answer never came")
 	}
-	b := carriedFrom(Radio{}, s).BBC
+	b := carriedFrom(Radio{}, s).Look
 	if b == nil || b.Accent != look.Accent || !b.OnDemand {
 		t.Fatalf("BBC = %+v, want the network's page for an episode", b)
 	}
@@ -220,7 +220,7 @@ func TestMusicAssistantsBBCSoundsEpisodeOfANetwork(t *testing.T) {
 func TestMusicAssistantIsAskedOnceAndNotAboutALiveStream(t *testing.T) {
 	fakeMABBC(t, "bbc_radio_fourfm")
 	found, asked := fakeMAEpisode(t, maBBCEpisode{})
-	if r := carriedFrom(Radio{}, playingSnapshot{carried: true, extTitle: "Some Stream", extAlbum: "Some Stream", extLive: true}); r.BBC != nil {
+	if r := carriedFrom(Radio{}, playingSnapshot{carried: true, extTitle: "Some Stream", extAlbum: "Some Stream", extLive: true}); r.Look != nil {
 		t.Error("a live stream got the BBC's page")
 	}
 	if a := asked(); len(a) != 0 {
@@ -231,7 +231,7 @@ func TestMusicAssistantIsAskedOnceAndNotAboutALiveStream(t *testing.T) {
 	s := playingSnapshot{carried: true, extTitle: "Heroes", extArtist: "David Bowie", extAlbum: "Heroes"}
 	carriedFrom(Radio{}, s)
 	time.Sleep(20 * time.Millisecond)
-	if r := carriedFrom(Radio{}, s); r.BBC != nil {
+	if r := carriedFrom(Radio{}, s); r.Look != nil {
 		t.Error("what is not the BBC's got its page")
 	}
 	select {
@@ -255,7 +255,7 @@ func TestABBCEpisodeWithTheLastTracksArtistIsStillTheBBCs(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Music Assistant's answer never came")
 	}
-	if b := carriedFrom(Radio{}, s).BBC; b == nil || b.On.Title != "Newscast" {
+	if b := carriedFrom(Radio{}, s).Look; b == nil || b.On.Title != "Newscast" {
 		t.Errorf("BBC = %+v, want Newscast's page", b)
 	}
 }
