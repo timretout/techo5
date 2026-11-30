@@ -32,7 +32,16 @@ func TestMain(m *testing.M) {
 		}
 		select {}
 	}
-	os.Exit(m.Run())
+	// What is kept of the BBC is kept in a directory of the tests' own, never the device's.
+	dir, err := os.MkdirTemp("", "bbc-kept")
+	if err == nil {
+		bbcKeptDir = dir
+	}
+	code := m.Run()
+	if dir != "" {
+		_ = os.RemoveAll(dir)
+	}
+	os.Exit(code)
 }
 
 // fakeDecoder makes the test binary the decoder for a live camera view, and returns where its runs

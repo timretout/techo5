@@ -18,7 +18,7 @@ import (
 // withMALook puts the page of the service a Music Assistant track comes from on r, where the service
 // has one. service is the track's service as far as it is known yet; title, artist, album and live are
 // the track as Sendspin gives them.
-func withMALook(r Radio, service, title, artist, album string, live bool) Radio {
+func withMALook(r Radio, service, title, artist, album string, live bool, o maOrigin) Radio {
 	switch service {
 	case maServiceSpotify:
 		return withSpotifyLook(r, title, artist, album)
@@ -26,7 +26,7 @@ func withMALook(r Radio, service, title, artist, album string, live bool) Radio 
 		return withARDLook(r, title, artist, album, live)
 	case "", maServiceBBCSounds:
 		// The BBC is known by the track itself, before Home Assistant has said, or without it.
-		return withMABBC(r, title, album, live)
+		return withMABBC(r, title, album, live, o)
 	}
 	return r
 }

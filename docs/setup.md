@@ -591,6 +591,10 @@ HTTP.
   what is next; a Spotify song lit with the colour of its cover, the cover beside it; ARD Sounds in its
   navy, blue and pink. The buttons are where they are on the usual page. The service is known from
   Home Assistant, so this needs the device's Home Assistant token; a BBC network is known without it.
+  A Music Assistant that says over Sendspin where each track comes from (its `uri`) needs neither,
+  and the page comes up with the track: a BBC network played before is drawn at once from its roundel
+  kept on the device, and a podcast's episode in the colour of its network's last episode, while the
+  BBC is asked for the rest.
   These pages take the place of the modern Now Playing layout for those services.
 - **Snapcast.** The device can also be a client of a [Snapcast](https://github.com/snapcast/snapcast)
   server, in step with the house's other Snapcast clients. In Home Assistant, set **Snapcast server**

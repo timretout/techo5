@@ -41,6 +41,24 @@ type bbcState struct {
 	// artDue is the programme's picture not fetched yet: a new page goes up without it, and a page
 	// that does not show it (an episode on demand) does not fetch it.
 	artDue bool
+	// kept is a page drawn from what was kept of the network (bbcKeptPage) before its schedule has
+	// come: the next refresh asks for the schedule as for a new page, and keeps this page if the BBC
+	// does not answer.
+	kept bool
+}
+
+// bbcKeptPage is the page of st drawn from what was kept of it (bbc_kept.go), before its schedule has
+// come; ok is false when nothing is kept of it.
+func bbcKeptPage(st radiometa.Station) (bbcState, bool) {
+	k := bbcKept(st.ID)
+	if k == nil {
+		return bbcState{}, false
+	}
+	look := &Look{Name: k.Name, Mark: k.roundel.img, Accent: k.roundel.accent}
+	if look.Name == "" {
+		look.Name = st.Name
+	}
+	return bbcState{look: look, roundelURL: k.Roundel, kept: true}, true
 }
 
 // bbcSchedule is radiometa.BBCSchedule; tests put their own in.
@@ -64,18 +82,22 @@ func refreshBBC(ctx context.Context, next *meta, now time.Time, wantArt bool) (a
 		was = *b.look
 	}
 	look := was
-	first := b.look == nil
+	first := b.look == nil || b.kept
 	over := !was.On.End.IsZero() && !now.Before(was.On.End)
 	every := bbcScheduleEvery
 	if b.missing {
 		every = bbcRetry
 	}
-	if first || over || now.Sub(b.asked) >= every {
+	// A page drawn from what was kept is new until its schedule comes, but asked for at the pace of a
+	// failed one once the BBC has not answered.
+	if (first && b.asked.IsZero()) || b.look == nil || over || now.Sub(b.asked) >= every {
 		sch, err := bbcSchedule(ctx, next.st.ID, now)
 		b.asked = now
 		if err != nil {
 			slog.Info("radio: the BBC's schedule", "service", next.st.ID, "err", err)
-			if !first {
+			if b.look != nil {
+				// The page stands as it is; one drawn from what was kept asks again soon.
+				b.missing = b.missing || b.kept
 				next.bbc = b
 				return false
 			}
@@ -92,6 +114,7 @@ func refreshBBC(ctx context.Context, next *meta, now time.Time, wantArt bool) (a
 			if r, err := bbcRoundelAt(ctx, sch.Roundel); err == nil && r.img != nil {
 				look.Mark, look.Accent = r.img, r.accent
 				b.roundelURL = sch.Roundel
+				keepBBCNetwork(next.st.ID, look.Name, sch.Roundel, r)
 			} else if err != nil {
 				slog.Info("radio: the BBC network's roundel", "url", sch.Roundel, "err", err)
 				b.missing = true
@@ -113,6 +136,7 @@ func refreshBBC(ctx context.Context, next *meta, now time.Time, wantArt bool) (a
 	if first || look != was {
 		b.look = &look
 	}
+	b.kept = false
 	next.bbc = b
 	return b.artDue && wantArt
 }
@@ -147,13 +171,21 @@ func bbcRoundelAt(ctx context.Context, u string) (bbcRoundel, error) {
 		return bbcRoundel{}, err
 	}
 	r = bbcRoundel{img: img, accent: roundelColor(img)}
+	keepRoundel(u, r)
+	return r, nil
+}
+
+// keepRoundel remembers r as the roundel at u.
+func keepRoundel(u string, r bbcRoundel) {
 	bbcRoundels.mu.Lock()
+	defer bbcRoundels.mu.Unlock()
+	if _, ok := bbcRoundels.m[u]; ok {
+		return
+	}
 	if bbcRoundels.m == nil || len(bbcRoundels.m) >= bbcRoundelsKept {
 		bbcRoundels.m = map[string]bbcRoundel{}
 	}
 	bbcRoundels.m[u] = r
-	bbcRoundels.mu.Unlock()
-	return r, nil
 }
 
 // fetchPicture downloads a picture and scales it to fit within w by h, keeping its shape and, for a

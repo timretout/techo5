@@ -171,6 +171,24 @@ func BBCService(ctx context.Context, service string, now time.Time) Station {
 	return st
 }
 
+// BBCKnown is the station a BBC service id names from what this package knows, without asking the BBC:
+// for a network it knows, its name, logo and whether it plays music; for any other id of a service's
+// shape, the station with the id alone, which the BBC's schedule names. ok is false for an id of no
+// service's shape. Radio 4 is bbc_radio_fourfm here, as its schedule is, whichever of its ids is given.
+func BBCKnown(service string) (st Station, ok bool) {
+	if service == "bbc_radio_four" {
+		service = "bbc_radio_fourfm"
+	}
+	if !serviceID.MatchString(service) {
+		return Station{}, false
+	}
+	st = Station{Service: "BBC", ID: service}
+	if n, name, known := bbcNetworkByService(service); known {
+		st.Name, st.Logo, st.Music = name, n.logo, n.music
+	}
+	return st, true
+}
+
 // BBCNetworkNamed is the BBC network a name says, as a station with no stream to it: "BBC Radio 4" is
 // bbc_radio_fourfm, named as the BBC names it. The name must say BBC, as a list's must (bbcNetworkName),
 // unless bare is set: Music Assistant's BBC Sounds names an on-demand episode's network without it

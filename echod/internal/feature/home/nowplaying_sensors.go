@@ -40,6 +40,9 @@ type playingSnapshot struct {
 	held                                       bool
 	heldTitle, heldArtist, heldAlbum           string
 	heldLive                                   bool
+	// extURI, extKind, heldURI and heldKind are where the carried and the held track come from and
+	// what kind of media they are, where Music Assistant says (Player.TrackSource).
+	extURI, extKind, heldURI, heldKind string
 
 	// ownPlaying and ownPaused are this player's own track (Player.Playing); screenPlaying and
 	// screenPaused are the room's music as a screen shows it (Player.ScreenState).
@@ -66,6 +69,8 @@ type nowPlayer interface {
 	TrackLive() bool
 	Held() (title, artist, album string, ok bool)
 	HeldLive() bool
+	TrackSource() (uri, mediaType string)
+	HeldSource() (uri, mediaType string)
 	Playing() (playing, paused bool)
 	ScreenState() (playing, paused bool)
 	OwnTitle() *media.Title
@@ -90,6 +95,8 @@ func snapshotOf(p nowPlayer) playingSnapshot {
 	s.extLive = p.TrackLive()
 	s.heldTitle, s.heldArtist, s.heldAlbum, s.held = p.Held()
 	s.heldLive = p.HeldLive()
+	s.extURI, s.extKind = p.TrackSource()
+	s.heldURI, s.heldKind = p.HeldSource()
 	s.ownPlaying, s.ownPaused = p.Playing()
 	s.screenPlaying, s.screenPaused = p.ScreenState()
 	if t := p.OwnTitle(); t != nil {
@@ -97,11 +104,14 @@ func snapshotOf(p nowPlayer) playingSnapshot {
 	}
 	if s.carried || s.held {
 		// The carried track's title, or the held one's while Music Assistant names none.
-		title := s.extTitle
+		title, uri := s.extTitle, s.extURI
 		if title == "" {
-			title = s.heldTitle
+			title, uri = s.heldTitle, s.heldURI
 		}
-		s.maService = maSourceFor(title)
+		s.maService = maServiceByURI(uri)
+		if s.maService == "" {
+			s.maService = maSourceFor(title)
+		}
 	}
 	return s
 }

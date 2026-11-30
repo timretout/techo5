@@ -40,6 +40,7 @@ func TestMABBCOf(t *testing.T) {
 // fakeMABBC gives the poller a made page for service, as refreshBBC would, and counts the asks for one.
 func fakeMABBC(t *testing.T, service string) (*Look, *int) {
 	t.Helper()
+	freshBBCKept(t)
 	asked := 0
 	was := maBBCWanted
 	maBBCWanted = func() { asked++ }

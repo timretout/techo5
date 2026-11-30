@@ -144,6 +144,13 @@ echod (dependency, vendored and changed)
   (testdata/NOTICE), except add_pool.tflite, which testdata/add_pool.py makes up; the test audio is
   as distributed in upstream's MIT-licensed repository.
 
+echod (dependency, vendored and changed)
+  github.com/Sendspin/sendspin-go — Apache License 2.0
+  The Sendspin client's protocol (pkg/protocol) and clock sync (pkg/sync), kept in
+  echod/third_party/sendspin-go: those packages of the upstream module at v1.8.2, its license in that
+  directory's LICENSE, with TECHO5's one change (the metadata's uri and media_type) described in that
+  directory's README.md.
+
 echod (dependency)
   github.com/emiago/diago — Mozilla Public License 2.0
   SIP calls and their media (feature/phone). Used unmodified; its source is at

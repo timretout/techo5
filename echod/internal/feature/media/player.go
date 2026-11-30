@@ -1002,6 +1002,8 @@ func (p *Player) Sounding(on bool) {
 type remoteTrack struct {
 	Title, Artist, Album string
 	Live                 bool
+	// URI and MediaType are where the track comes from and what kind it is, where the remote says.
+	URI, MediaType string
 }
 
 // Transport is a track's own controls, which belong to whoever is playing it. A stream this player is
@@ -1416,8 +1418,19 @@ func (p *Player) Carried() bool {
 // ExternalTrack takes what a remote says it is playing, so the room can name it. An empty title means
 // the remote has stopped naming anything.
 func (p *Player) ExternalTrack(title, artist, album string) {
+	p.ExternalTrackFrom(title, artist, album, "", "")
+}
+
+// ExternalTrackFrom is ExternalTrack for a remote that also says where the track comes from (uri) and
+// what kind of media it is there (mediaType, "radio" for a station live). A station is live from the
+// start, rather than once its position has come with no length.
+func (p *Player) ExternalTrackFrom(title, artist, album, uri, mediaType string) {
 	pos, ok := TrackPosition(title)
-	t := remoteTrack{Title: title, Artist: artist, Album: album, Live: ok && pos.Dur == 0}
+	live := ok && pos.Dur == 0
+	if mediaType == MediaTypeRadio {
+		live = true
+	}
+	t := remoteTrack{Title: title, Artist: artist, Album: album, Live: live, URI: uri, MediaType: mediaType}
 	p.extTrack.Store(t)
 	if title != "" {
 		p.lastExt.Store(lastTrack{remoteTrack: t})
@@ -1521,6 +1534,25 @@ func (p *Player) ScreenState() (playing, paused bool) {
 	return playing, paused
 }
 
+// MediaTypeRadio is the media type a remote gives a station played live.
+const MediaTypeRadio = "radio"
+
+// TrackSource is where the track a remote last named comes from and what kind of media it is, empty
+// where the remote did not say.
+func (p *Player) TrackSource() (uri, mediaType string) {
+	t, _ := p.extTrack.Load().(remoteTrack)
+	return t.URI, t.MediaType
+}
+
+// HeldSource is TrackSource for the held track paused from here.
+func (p *Player) HeldSource() (uri, mediaType string) {
+	h, ok := p.currentHeld()
+	if !ok {
+		return "", ""
+	}
+	return h.URI, h.MediaType
+}
+
 // Track is what a remote last said it was playing, whether or not it still is.
 func (p *Player) Track() (title, artist, album string) {
 	t, _ := p.extTrack.Load().(remoteTrack)
@@ -1534,6 +1566,9 @@ func (p *Player) TrackLive() bool {
 	t, _ := p.extTrack.Load().(remoteTrack)
 	if t.Title == "" {
 		return false
+	}
+	if t.MediaType == MediaTypeRadio {
+		return true
 	}
 	if pos, ok := TrackPosition(t.Title); ok {
 		if pos.Dur == 0 {

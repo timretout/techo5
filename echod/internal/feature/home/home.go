@@ -876,7 +876,7 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 		r.Art, r.Thumb = remoteArt()
 		r.Logo = false
 		r.Music = true
-		r = withMALook(r, s.maService, s.heldTitle, s.heldArtist, s.heldAlbum, s.heldLive)
+		r = withMALook(r, s.maService, s.heldTitle, s.heldArtist, s.heldAlbum, s.heldLive, maOrigin{s.heldURI, s.heldKind})
 	case playingCarried:
 		// Nothing of this device's is starting while a remote is what the room hears. A station tapped
 		// just before Music Assistant took the speaker never plays - the remote ends it - and the list
@@ -892,7 +892,7 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 		r.Art, r.Thumb = remoteArt()
 		r.Logo = false
 		r.Music = true
-		r = withMALook(r, s.maService, s.extTitle, s.extArtist, s.extAlbum, s.extLive)
+		r = withMALook(r, s.maService, s.extTitle, s.extArtist, s.extAlbum, s.extLive, maOrigin{s.extURI, s.extKind})
 	}
 	return r
 }

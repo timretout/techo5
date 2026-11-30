@@ -100,13 +100,60 @@ func maBBCOf(title, album string, live bool) (t maBBCTrack, ok bool) {
 	return maBBCTrack{st: st, onDemand: true}, ok
 }
 
+// maOrigin is where a Music Assistant track comes from and what kind of media it is there, as Music
+// Assistant says over Sendspin since it was taught to (bbc_sounds://radio/bbc_6music, "radio";
+// bbc_sounds://podcast_episode/p0abc123, "podcast_episode"); zero from one that does not say.
+type maOrigin struct{ uri, kind string }
+
+// maKindEpisode is the media type of a podcast's episode, as Music Assistant names it.
+const maKindEpisode = "podcast_episode"
+
+// maBBCByURI places a track by its uri, with nothing to guess from its title or to ask Music Assistant:
+// a station live is the network its id names, and an episode is BBC Sounds' and the network the BBC
+// gives its programme id (maBBCNetworkOf). known is false where the uri does not settle it (none was
+// given, or a kind of the BBC's that is neither), and the track is placed as it was before.
+func maBBCByURI(title, album string, o maOrigin) (t maBBCTrack, ok, known bool) {
+	if o.uri == "" {
+		return maBBCTrack{}, false, false
+	}
+	if maServiceOf(o.uri) != maServiceBBCSounds {
+		return maBBCTrack{}, false, true
+	}
+	id := o.uri[strings.LastIndex(o.uri, "/")+1:]
+	switch o.kind {
+	case media.MediaTypeRadio:
+		st, ok := radiometa.BBCKnown(id)
+		return maBBCTrack{st: st}, ok, true
+	case maKindEpisode:
+		t := maBBCTrack{onDemand: true}
+		if old, ok := maBBCOf(title, album, false); ok && old.onDemand {
+			// A programme's episode, its network in the album ("Radio 3").
+			t = old
+		} else if podcast, episode, listed := maBBCListing(title, album); listed {
+			t.podcast, t.episode = podcast, episode
+		} else if ep, said := maBBCEpisodeFor(title); said {
+			// Named as Music Assistant's BBC Sounds named an episode before: only it knows the podcast.
+			t.podcast = ep.podcast
+		}
+		if t.st.ID == "" {
+			t.st = maBBCNetworkOf(id, t.podcast)
+		}
+		return t, true, true
+	}
+	return maBBCTrack{}, false, false
+}
+
 // maBBCTrackOf is maBBCOf, and for a track it cannot place that may be a podcast's episode, what Music
 // Assistant said of it (maBBCEpisodeFor), once it has. The artist is not asked about: it may be stale.
+// A track whose uri Music Assistant gave is placed by that instead (maBBCByURI).
 //
 // An episode BBC Sounds lists in its album (maBBCListing) is the BBC's without asking, but only Music
 // Assistant knows its network: until it has said, or where it cannot be asked, the episode has BBC
 // Sounds' own page.
-func maBBCTrackOf(title, album string, live bool) (maBBCTrack, bool) {
+func maBBCTrackOf(title, album string, live bool, o maOrigin) (maBBCTrack, bool) {
+	if t, ok, known := maBBCByURI(title, album, o); known {
+		return t, ok
+	}
 	if t, ok := maBBCOf(title, album, live); ok {
 		return t, true
 	}
@@ -133,9 +180,9 @@ func maBBCTrackOf(title, album string, live bool) (maBBCTrack, bool) {
 func maBBCPlaying(s playingSnapshot) (maBBCTrack, bool) {
 	switch whosePlaying(s, false) {
 	case playingCarried:
-		return maBBCTrackOf(s.extTitle, s.extAlbum, s.extLive)
+		return maBBCTrackOf(s.extTitle, s.extAlbum, s.extLive, maOrigin{s.extURI, s.extKind})
 	case playingHeld:
-		return maBBCTrackOf(s.heldTitle, s.heldAlbum, s.heldLive)
+		return maBBCTrackOf(s.heldTitle, s.heldAlbum, s.heldLive, maOrigin{s.heldURI, s.heldKind})
 	}
 	return maBBCTrack{}, false
 }
@@ -206,7 +253,14 @@ func maBBCLook(t maBBCTrack, title string, art *image.RGBA) *Look {
 	}
 	if base == nil {
 		maBBCWanted()
-		return nil
+		// Drawn now from what was kept of the network, where anything was, rather than once the poller
+		// has asked the BBC; the poller fills in its schedule.
+		kept, ok := bbcKeptPage(t.st)
+		if !ok {
+			return nil
+		}
+		maBBC.m = meta{st: t.st, bbc: kept}
+		base = kept.look
 	}
 	if !t.onDemand {
 		return base
@@ -252,8 +306,8 @@ func maEpisodeLines(podcast, title string) (programme, episode string) {
 
 // withMABBC puts the BBC's page on r, a Music Assistant track titled title from album, where it is the
 // BBC's.
-func withMABBC(r Radio, title, album string, live bool) Radio {
-	t, ok := maBBCTrackOf(title, album, live)
+func withMABBC(r Radio, title, album string, live bool, o maOrigin) Radio {
+	t, ok := maBBCTrackOf(title, album, live, o)
 	if !ok {
 		return r
 	}
@@ -386,6 +440,88 @@ var maEpisodeAsk = func(title string) maBBCEpisode {
 		slog.Info("radio: the BBC episode's network has no page", "programme", programme, "network", svc)
 	}
 	return ep
+}
+
+// maBBCNetworks are the networks the BBC gave episodes, by programme id, as maEpisode keeps what Music
+// Assistant said: the episodes of a day, asked about once each.
+var maBBCNetworks struct {
+	mu     sync.Mutex
+	m      map[string]maBBCNetworkAnswer
+	asking map[string]bool
+	// lookups are the asks under way, for a test to wait on.
+	lookups sync.WaitGroup
+}
+
+// maBBCNetworkAnswer is what the BBC said of an episode: its network, zero for none it has a page for;
+// or, with failed set, when asking it last failed, which is asked again after bbcRetry.
+type maBBCNetworkAnswer struct {
+	st     radiometa.Station
+	failed time.Time
+}
+
+// maBBCNetworksKept is how many episodes' networks are remembered.
+const maBBCNetworksKept = 64
+
+// maBBCNetworkOf is the network of the BBC episode with programme id programme, an episode of podcast
+// where that is known: what the BBC said of it, or until it has, the network the podcast's episodes
+// were last the BBC's for (bbcPodcastNetwork), which is drawn at once. The BBC is asked about an episode
+// in the background, once; its answer has the page and the poller look again. Zero for an episode of
+// no network, or of a podcast not heard before while the BBC is asked.
+func maBBCNetworkOf(programme, podcast string) radiometa.Station {
+	maBBCNetworks.mu.Lock()
+	a, seen := maBBCNetworks.m[programme]
+	known := seen && a.failed.IsZero()
+	due := !seen || (!known && time.Since(a.failed) >= bbcRetry)
+	if due && !maBBCNetworks.asking[programme] {
+		if maBBCNetworks.asking == nil {
+			maBBCNetworks.asking = map[string]bool{}
+		}
+		maBBCNetworks.asking[programme] = true
+		maBBCNetworks.lookups.Go(func() { maBBCNetworkLookup(programme, podcast) })
+	}
+	maBBCNetworks.mu.Unlock()
+	if known {
+		return a.st
+	}
+	if svc := bbcPodcastNetwork(podcast); svc != "" {
+		if st, ok := radiometa.BBCKnown(svc); ok {
+			return st
+		}
+	}
+	return radiometa.Station{}
+}
+
+// maBBCNetworkLookup asks the BBC for the network of programme, an episode of podcast, and keeps it.
+func maBBCNetworkLookup(programme, podcast string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	svc, st, ok, err := bbcEpisodeNetwork(ctx, programme)
+	maBBCNetworks.mu.Lock()
+	delete(maBBCNetworks.asking, programme)
+	if err != nil {
+		if maBBCNetworks.m == nil {
+			maBBCNetworks.m = map[string]maBBCNetworkAnswer{}
+		}
+		maBBCNetworks.m[programme] = maBBCNetworkAnswer{failed: time.Now()}
+		maBBCNetworks.mu.Unlock()
+		slog.Info("radio: asking the BBC for an episode's network", "programme", programme, "err", err)
+		return
+	}
+	if !ok {
+		st = radiometa.Station{}
+	}
+	if maBBCNetworks.m == nil || len(maBBCNetworks.m) >= maBBCNetworksKept {
+		maBBCNetworks.m = map[string]maBBCNetworkAnswer{}
+	}
+	maBBCNetworks.m[programme] = maBBCNetworkAnswer{st: st}
+	maBBCNetworks.mu.Unlock()
+	if !ok && svc != "" {
+		slog.Info("radio: the BBC episode's network has no page", "programme", programme, "network", svc)
+	}
+	keepBBCPodcast(podcast, st.ID)
+	slog.Info("radio: a BBC Sounds episode's network", "programme", programme, "podcast", podcast, "network", st.ID)
+	maBBCWanted()
+	maSourceFound()
 }
 
 // bbcEpisodeNetwork is radiometa.BBCEpisodeNetwork; tests put their own in.

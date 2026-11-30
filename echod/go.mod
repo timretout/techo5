@@ -69,3 +69,6 @@ require (
 )
 
 replace github.com/zserge/microwakeword => ./third_party/microwakeword
+
+// MetadataState with uri and media_type (third_party/sendspin-go/README.md).
+replace github.com/Sendspin/sendspin-go => ./third_party/sendspin-go

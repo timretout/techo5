@@ -19,6 +19,10 @@ type metadata struct {
 	title  string
 	artist string
 	album  string
+	// uri and mediaType are where the media comes from and what kind it is there, for a server that
+	// says (bbc_sounds://radio/bbc_radio_fourfm, "radio"): Music Assistant with its uri change.
+	uri       string
+	mediaType string
 }
 
 // merge applies one metadata message and reports whether the track changed. Fields the message does
@@ -44,6 +48,18 @@ func (m *metadata) merge(next *protocol.MetadataState) bool {
 	}
 	if next.HasField("album") {
 		m.album = asText(next.Album)
+	}
+	// The same workaround for the uri and media type: a new track that leaves them out has none.
+	titled := next.HasField("title") && m.title != before.title
+	if next.HasField("uri") {
+		m.uri = asText(next.URI)
+	} else if titled {
+		m.uri = ""
+	}
+	if next.HasField("media_type") {
+		m.mediaType = asText(next.MediaType)
+	} else if titled {
+		m.mediaType = ""
 	}
 
 	return *m != before

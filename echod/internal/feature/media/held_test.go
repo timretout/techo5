@@ -240,3 +240,24 @@ func TestLiveFlagKeptWhenProgressArrivesAfterMetadata(t *testing.T) {
 		t.Error("HeldLive = false after ClearPosition and HoldRemote, want true")
 	}
 }
+
+// A station Music Assistant says is radio is live from the start, before its position has come; and
+// the uri is kept with the track, and with the track held.
+func TestARadioTrackIsLiveAtOnce(t *testing.T) {
+	p := &Player{stream: &Stream{}, mp: &esphome.MediaPlayer{}}
+	p.ExternalTrackFrom("PM", "", "BBC Radio 4", "bbc_sounds://radio/bbc_radio_fourfm", MediaTypeRadio)
+	if !p.TrackLive() {
+		t.Error("a station is not live until its position comes")
+	}
+	if uri, kind := p.TrackSource(); uri != "bbc_sounds://radio/bbc_radio_fourfm" || kind != MediaTypeRadio {
+		t.Errorf("source = %q %q", uri, kind)
+	}
+	p.HoldRemote()
+	if uri, _ := p.HeldSource(); uri != "bbc_sounds://radio/bbc_radio_fourfm" {
+		t.Errorf("held source = %q, want the track's", uri)
+	}
+	p.ExternalTrackFrom("Episode", "", "Podcast", "bbc_sounds://podcast_episode/p0abc123", "podcast_episode")
+	if p.TrackLive() {
+		t.Error("an episode is live")
+	}
+}

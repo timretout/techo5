@@ -576,9 +576,10 @@ func (s *session) noticed(st protocol.ServerStateMessage) {
 	if !changed {
 		return
 	}
-	media.Get().ExternalTrack(s.meta.title, s.meta.artist, s.meta.album)
+	media.Get().ExternalTrackFrom(s.meta.title, s.meta.artist, s.meta.album, s.meta.uri, s.meta.mediaType)
 	slog.Info("sendspin now playing",
-		"title", s.meta.title, "artist", s.meta.artist, "album", s.meta.album)
+		"title", s.meta.title, "artist", s.meta.artist, "album", s.meta.album,
+		"uri", s.meta.uri, "media_type", s.meta.mediaType)
 }
 
 // progress records how far into the track the server says it is, for what is shown in time with it

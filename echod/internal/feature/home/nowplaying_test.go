@@ -119,6 +119,8 @@ type aPlayer struct {
 	own       [2]bool
 	screen    [2]bool
 	title     *media.Title
+	src       [2]string // uri and media type
+	heldSrc   [2]string
 }
 
 func (p aPlayer) ReceivedTrack() (from, title, artist, album string) {
@@ -130,10 +132,12 @@ func (p aPlayer) TrackLive() bool                      { return p.trackLive }
 func (p aPlayer) Held() (title, artist, album string, ok bool) {
 	return p.held[0], p.held[1], p.held[2], p.holding
 }
-func (p aPlayer) HeldLive() bool                      { return p.heldLive }
-func (p aPlayer) Playing() (playing, paused bool)     { return p.own[0], p.own[1] }
-func (p aPlayer) ScreenState() (playing, paused bool) { return p.screen[0], p.screen[1] }
-func (p aPlayer) OwnTitle() *media.Title              { return p.title }
+func (p aPlayer) TrackSource() (uri, mediaType string) { return p.src[0], p.src[1] }
+func (p aPlayer) HeldSource() (uri, mediaType string)  { return p.heldSrc[0], p.heldSrc[1] }
+func (p aPlayer) HeldLive() bool                       { return p.heldLive }
+func (p aPlayer) Playing() (playing, paused bool)      { return p.own[0], p.own[1] }
+func (p aPlayer) ScreenState() (playing, paused bool)  { return p.screen[0], p.screen[1] }
+func (p aPlayer) OwnTitle() *media.Title               { return p.title }
 
 // What the sensors read is what the player says, each field where it belongs.
 func TestTheSnapshotIsWhatThePlayerSays(t *testing.T) {

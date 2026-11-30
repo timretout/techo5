@@ -79,6 +79,17 @@ func maServiceOf(contentID string) string {
 	return maProviders[domain]
 }
 
+// maServiceByURI is the service of a track Music Assistant says the uri of over Sendspin, so it is
+// known with the track rather than once Home Assistant has been asked. Empty for no uri, a provider not
+// known here, or an item of Music Assistant's own library (library://), whose provider only Music
+// Assistant knows: the caller asks as it would without the uri.
+func maServiceByURI(uri string) string {
+	if s := maServiceOf(uri); s != maServiceLibrary {
+		return s
+	}
+	return ""
+}
+
 // maSourceName is s as the sensor says it: the service when it is known, Music Assistant otherwise.
 func maSourceName(s string) string {
 	if s == "" {

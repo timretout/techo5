@@ -114,3 +114,23 @@ func TestCleanTitle(t *testing.T) {
 		}
 	}
 }
+
+// Music Assistant says where a track comes from, and leaves the keys out for a track that has no uri:
+// a new title without them has none, and a message without them about the same track keeps them.
+func TestTheURIAndMediaTypeComeAndGoWithTheTrack(t *testing.T) {
+	var m metadata
+	m.merge(metadataMessage(t, `{"title":"16:30 - 17:00 • PM","album":"BBC Radio 4",`+
+		`"uri":"bbc_sounds://radio/bbc_radio_fourfm","media_type":"radio"}`))
+	if m.uri != "bbc_sounds://radio/bbc_radio_fourfm" || m.mediaType != "radio" {
+		t.Fatalf("merged to %+v", m)
+	}
+	if m.merge(metadataMessage(t, `{"repeat":"off"}`)); m.uri == "" || m.mediaType == "" {
+		t.Errorf("a message about something else cleared the uri: %+v", m)
+	}
+	if !m.merge(metadataMessage(t, `{"title":"17:00 - 18:00 • PM","album":"BBC Radio 4"}`)) || m.uri != "" || m.mediaType != "" {
+		t.Errorf("a new title without a uri kept the last one's: %+v", m)
+	}
+	if !m.merge(metadataMessage(t, `{"uri":"spotify://track/x","media_type":"track"}`)) {
+		t.Error("a new uri for the same title is not a change")
+	}
+}
