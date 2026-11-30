@@ -30,6 +30,9 @@ type BBCLook struct {
 	Next    radiometa.Programme // the one after it; zero when not known
 	// OnArt is the programme's picture, 16:9, at most bbcArtWide across; nil when it has none.
 	OnArt *image.RGBA
+	// OnDemand is an episode from BBC Sounds rather than the network live (ma_bbc.go): On is the
+	// programme and the episode, with no times, and there is no Next.
+	OnDemand bool
 }
 
 const (

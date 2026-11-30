@@ -53,6 +53,7 @@ var maProviders = map[string]string{
 	"apple_music":      "Apple Music",
 	"soundcloud":       "SoundCloud",
 	"jellyfin":         "Jellyfin",
+	"bbc_sounds":       "BBC Sounds",
 	"radiobrowser":     maServiceRadio,
 	"tunein":           maServiceRadio,
 	"library":          maServiceLibrary,

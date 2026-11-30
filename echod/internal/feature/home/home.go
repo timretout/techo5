@@ -77,8 +77,12 @@ type Radio struct {
 	Logo  bool
 	Music bool // a music station, for the default picture when there is none
 	// BBC is a BBC network's own look and schedule, while one of this device's own streams is that
-	// network (bbc_look.go); nil for anything else, a remote's music and a followed player included.
+	// network (bbc_look.go) or Music Assistant plays it from BBC Sounds (ma_bbc.go); nil for anything
+	// else, a followed player included.
 	BBC *BBCLook
+	// NotSong is Title being the programme Music Assistant names, not a song: the BBC's page shows no
+	// song for it.
+	NotSong bool
 
 	// Followed is another of Home Assistant's players on the page (follow.go): its buttons go to it,
 	// and Done puts it away rather than stopping it.
@@ -876,6 +880,7 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 		r.Art, r.Thumb = remoteArt()
 		r.Logo = false
 		r.Music = true
+		r = withMABBC(r, s.heldTitle, s.heldAlbum, s.heldLive)
 	case playingCarried:
 		// Nothing of this device's is starting while a remote is what the room hears. A station tapped
 		// just before Music Assistant took the speaker never plays - the remote ends it - and the list
@@ -891,6 +896,7 @@ func carriedFrom(r Radio, s playingSnapshot) Radio {
 		r.Art, r.Thumb = remoteArt()
 		r.Logo = false
 		r.Music = true
+		r = withMABBC(r, s.extTitle, s.extAlbum, s.extLive)
 	}
 	return r
 }

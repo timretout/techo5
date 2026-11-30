@@ -101,6 +101,7 @@ func (f *Feature) pokeMeta() {
 }
 
 func (f *Feature) refreshMeta(ctx context.Context) {
+	f.refreshMABBC(ctx)
 	station := f.playingStation()
 	f.mu.Lock()
 	cur := f.meta

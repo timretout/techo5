@@ -258,6 +258,10 @@ func (r *renderer) bbcHeader(b *home.BBCLook, pal bbcPalette) {
 	name := r.clipTo(r.small, b.Network, r.w/2-x)
 	r.text(r.small, name, x, mid+r.s(12), pal.text)
 	x += r.width(r.small, name) + r.s(16)
+	if b.OnDemand {
+		// An episode on demand is not on air.
+		return
+	}
 	live := strings.ToUpper(tr("drawer_live"))
 	pw, ph := r.width(r.micro, live)+r.s(36), r.s(28)
 	pill := image.Rect(x, mid-ph/2, x+pw, mid+ph/2)
@@ -286,8 +290,20 @@ func (r *renderer) bbcMiddle(s scene, b *home.BBCLook, pal bbcPalette, top, bott
 	starting := radioStarting(rd)
 
 	kicker := ""
+	// How far through: the programme's slot live, the episode's own position on demand.
+	frac, hasBar := 0.0, false
+	if !on.Start.IsZero() && on.End.After(on.Start) {
+		frac, hasBar = bbcProgress(on.Start, on.End, s.now), true
+	}
 	if !on.Start.IsZero() {
 		kicker = shortClock(on.Start) + " – " + shortClock(on.End)
+	}
+	if b.OnDemand {
+		if p := s.musicPosition; p.Dur > 0 {
+			at := p.Now(s.now)
+			kicker = musicTime(at) + " / " + musicTime(p.Dur)
+			frac, hasBar = clamp01(float64(at)/float64(p.Dur)), true
+		}
 	}
 	switch {
 	case starting != "":
@@ -310,7 +326,7 @@ func (r *renderer) bbcMiddle(s scene, b *home.BBCLook, pal bbcPalette, top, bott
 	if sub == "" || strings.EqualFold(sub, headline) {
 		sub = on.Synopsis
 	}
-	song := rd.Title != "" && starting == ""
+	song := rd.Title != "" && !rd.NotSong && starting == ""
 
 	lines := r.wrap(r.title, headline, colW)
 	if len(lines) > 2 {
@@ -334,9 +350,9 @@ func (r *renderer) bbcMiddle(s scene, b *home.BBCLook, pal bbcPalette, top, bott
 			r.text(r.tiny, r.clipTo(r.tiny, sub, colW), x, t+r.s(21), pal.dim)
 		}})
 	}
-	if !on.Start.IsZero() && on.End.After(on.Start) {
+	if hasBar {
 		pieces = append(pieces, bbcPiece{h: r.s(6) + r.s(24), draw: func(t int) {
-			f := bbcProgress(on.Start, on.End, s.now)
+			f := frac
 			bar := image.Rect(x, t, x+colW, t+r.s(6))
 			r.roundRect(bar, bar.Dy()/2, pal.track)
 			if w := int(f * float64(colW)); w >= bar.Dy() {

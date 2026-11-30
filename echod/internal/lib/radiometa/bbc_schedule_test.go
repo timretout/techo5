@@ -150,3 +150,24 @@ func TestTheRoundelIsTheBBCsOwnFileName(t *testing.T) {
 		t.Errorf("the roundel is asked for as %q; the BBC serves colour_450x450.png", bbcRoundelFile)
 	}
 }
+
+func TestBBCNetworkNamed(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		bare   bool
+		wantID string
+		want   string
+	}{
+		{"BBC Radio 4", false, "bbc_radio_fourfm", "BBC Radio 4"},
+		{"BBC Radio 6 Music", false, "bbc_6music", "BBC Radio 6 Music"},
+		{"Radio 3", false, "", ""},
+		{"Radio 3", true, "bbc_radio_three", "BBC Radio 3"},
+		{"Radio 4 Extra", true, "bbc_radio_four_extra", "BBC Radio 4 Extra"},
+		{"Greatest Hits", true, "", ""},
+	} {
+		st, ok := BBCNetworkNamed(c.name, c.bare)
+		if ok != (c.wantID != "") || st.ID != c.wantID || st.Name != c.want || (ok && st.Service != "BBC") {
+			t.Errorf("BBCNetworkNamed(%q, %v) = %+v, %v; want %q named %q", c.name, c.bare, st, ok, c.wantID, c.want)
+		}
+	}
+}
