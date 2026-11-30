@@ -218,7 +218,7 @@ func (r *renderer) musicFooter(s scene) {
 	// The icon font's star, not one drawn as a polygon: the same outline the rest of the program would
 	// draw, and filled in once the station is saved.
 	starIcon := "star-outline"
-	starColor := color.RGBA{0x9a, 0x8c, 0x7a, 0xff}
+	starColor := starOutline
 	if s.faved {
 		starIcon, starColor = "star", amber
 	}
@@ -241,6 +241,10 @@ func (r *renderer) musicFooter(s scene) {
 	r.drawSpeed(s)
 	r.drawSeek(s)
 }
+
+// starOutline is the star's color before what plays is saved. A package variable, as the theme's
+// colors are, so a page drawn in colors of its own (a BBC network's, render_bbc.go) can give it one.
+var starOutline = color.RGBA{0x9a, 0x8c, 0x7a, 0xff}
 
 // libraryButton is the Library button with word on it, level with Done and as wide as its word needs:
 // at the right end of the foot, or beside the star on the modern page, whose three buttons sit low

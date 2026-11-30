@@ -128,28 +128,38 @@ func (r *renderer) bbcNowPlaying(s scene) {
 }
 
 // inBBCColors draws fn with the program's palette made the network's: what it draws with the theme's
-// colors (the clock, the buttons, the volume bar) comes out in the page's. Like onPhoto, the palette is
+// colors (the clock, the buttons, the star, the footer's "playing", the volume bar) comes out in the
+// page's. Like onPhoto, the palette is
 // package variables, so this is for the display's goroutine only, and the deferred restore puts it back
 // however fn ends.
 func inBBCColors(pal bbcPalette, fn func()) {
-	g, a, t, d, rl := walnut, amber, cream, dim, ember
-	walnut, amber, cream, dim, ember = pal.ground, pal.hi, pal.text, pal.dim, pal.track
-	defer func() { walnut, amber, cream, dim, ember = g, a, t, d, rl }()
+	g, a, t, d, rl, star := walnut, amber, cream, dim, ember, starOutline
+	walnut, amber, cream, dim, ember, starOutline = pal.ground, pal.hi, pal.text, pal.dim, pal.track, pal.dim
+	defer func() { walnut, amber, cream, dim, ember, starOutline = g, a, t, d, rl, star }()
 	fn()
 }
 
-// bbcUnder is the BBC network whose page is what the frame's last layers lie over (the volume bar),
-// or nil when it is something else: a voice turn, the sunrise light, the screensaver, or the drawer or
-// the apps over the page, which are drawn in the theme's colors and would not match the network's.
-func bbcUnder(s scene) *home.BBCLook {
+// bbcPage is the BBC network whose page the frame draws, or nil when it draws something else: a voice
+// turn, the sunrise light, the screensaver, another page. What is drawn on the page after it (the
+// footer's "playing") is in the network's colors as the page is.
+func bbcPage(s scene) *home.BBCLook {
 	switch s.phase {
 	case "listening", "thinking", "replying", "lingering":
 		return nil
 	}
-	if !s.nowPlaying || s.sunrise > 0 || s.slideshowScreensaver != nil || s.showDrawer || s.appsPop {
+	if !s.nowPlaying || s.sunrise > 0 || s.slideshowScreensaver != nil {
 		return nil
 	}
 	return s.radio.BBC
+}
+
+// bbcUnder is bbcPage for what lies over everything (the volume bar): nil too when the drawer or the
+// apps are over the page, which are drawn in the theme's colors and would not match the network's.
+func bbcUnder(s scene) *home.BBCLook {
+	if s.showDrawer || s.appsPop {
+		return nil
+	}
+	return bbcPage(s)
 }
 
 // bbcGround lays the ground: the network's color nearly black, lit from the top left, and on the right

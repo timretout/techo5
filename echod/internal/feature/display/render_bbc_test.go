@@ -131,7 +131,7 @@ func TestTheVolumeBarTakesTheNetworksColors(t *testing.T) {
 		t.Error("the theme's own color over the BBC page")
 	}
 	// The palette is back after the frame.
-	if amber == pal.hi || walnut == pal.ground {
+	if amber == pal.hi || walnut == pal.ground || starOutline == pal.dim {
 		t.Error("the network's colors outlived the frame")
 	}
 	page.phase = "replying"

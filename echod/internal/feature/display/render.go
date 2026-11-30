@@ -1031,9 +1031,13 @@ func (r *renderer) draw(s scene) {
 		}
 	}
 	// The footer's words sit on the photo too, when there is one.
-	if behind != nil {
+	switch b := bbcPage(s); {
+	case behind != nil:
 		onPhoto(func() { r.readableOver(behind, walnut, slideshowWash, func() { r.footer(s) }) })
-	} else {
+	case b != nil:
+		// "Playing" on a BBC network's page, in the page's colors (render_bbc.go).
+		inBBCColors(bbcPaletteOf(b.Accent), func() { r.footer(s) })
+	default:
 		r.footer(s)
 	}
 	if clock {
